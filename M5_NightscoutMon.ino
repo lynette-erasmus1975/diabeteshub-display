@@ -1989,18 +1989,20 @@ void draw_page() {
           drawIcon(icon_xpos[0], icon_ypos[0], (uint8_t*)warning_icon16x16, TFT_LIGHTGREY);
       }
               
-      // Wee Glo: the line under the time shows the sensor state when there's something to say
-      // (CareLink only): "Sensor warming up", or "Sensor: N hours left" in amber once 6 hours
-      // or less are left. Otherwise the name, as before.
+      // Wee Glo: the line under the time shows the sensor (CareLink only):
+      //   "Sensor: day 3 of 7" in pale blue, "Sensor: day 7 of 7" in amber on the last day,
+      //   "Sensor: 6 hours left" in amber from 6 hours down, "Sensor warming up" in light blue.
+      // Otherwise the name, as before. CareLink sends the time left, not the start, so the day is
+      // worked out from a 7-day sensor (15 days if more than 7 days are left).
       bool dhWarmingUp = (cfg.data_source == 3) && careLinkWarmingUp();
       int dhSensorLeft = (cfg.data_source == 3) ? careLinkSensorMinutesLeft() : -1;
-      if (dhWarmingUp || (dhSensorLeft > 0 && dhSensorLeft <= DH_SENSOR_WARN_MINS)) {
+      if (dhWarmingUp || dhSensorLeft > 0) {
         char dhLine[32];
         uint16_t dhCol;
         if (dhWarmingUp) {
           strcpy(dhLine, "Sensor warming up");
-          dhCol = 0xD73F;                        // soft white-blue
-        } else {
+          dhCol = 0x963F;                        // light blue #93C5FD
+        } else if (dhSensorLeft <= DH_SENSOR_WARN_MINS) {
           if (dhSensorLeft >= 60) {
             int h = (dhSensorLeft + 30) / 60;    // to the nearest hour
             snprintf(dhLine, sizeof(dhLine), "Sensor: %d hour%s left", h, h == 1 ? "" : "s");
@@ -2008,6 +2010,13 @@ void draw_page() {
             snprintf(dhLine, sizeof(dhLine), "Sensor: %d min left", dhSensorLeft);
           }
           dhCol = 0xF4E1;                        // amber
+        } else {
+          int days = dhSensorLeft > 7 * 1440 ? 15 : 7;
+          int day = (days * 1440 - dhSensorLeft) / 1440 + 1;
+          if (day < 1) day = 1;
+          if (day > days) day = days;
+          snprintf(dhLine, sizeof(dhLine), "Sensor: day %d of %d", day, days);
+          dhCol = (day == days) ? 0xF4E1 : 0xD73F; // amber on the last day, else pale blue like the time
         }
         M5.Lcd.fillRect(0, 24, 199, 24, TFT_BLACK);
         M5.Lcd.setFreeFont(FSSB9);
@@ -2164,15 +2173,17 @@ void draw_page() {
 
       drawMiniGraph(&ns);
       // Wee Glo: while a new sensor warms up, the last reading is old, so it isn't shown as if
-      // it were current. "Warming up..." takes the place of the number, arrow and change.
+      // it were current. "Warming up" and "No reading yet" take the place of the number, arrow
+      // and change, in light blue, clear of the minutes box and the graph.
       if (dhWarmingUp) {
         M5.Lcd.fillRect(0, 48, 199, 50, TFT_BLACK);   // the change (+0.2)
         M5.Lcd.setTextSize(1);
         M5.Lcd.setTextDatum(TL_DATUM);
-        M5.Lcd.setFreeFont(FSSB24);
-        M5.Lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-        M5.Lcd.drawString("Warming", 0, 118);
-        M5.Lcd.drawString("up...", 0, 166);
+        M5.Lcd.setTextColor(0x963F, TFT_BLACK);        // light blue #93C5FD
+        M5.Lcd.setFreeFont(FSSB18);
+        M5.Lcd.drawString("Warming up", 0, 128);
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.drawString("No reading yet", 2, 172);
         M5.Lcd.setFreeFont(FSSB12);
       }
       handleAlarmsInfoLine(&ns);
