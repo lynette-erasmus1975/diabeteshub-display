@@ -142,6 +142,56 @@ static void testNegativeIob() {
   CHECK(r.prevMgDl == 0);
 }
 
+// Wee Glo: time left on the sensor and the warm-up state
+static int minsLeftFrom(const char *json) {
+  JsonDocument d;
+  deserializeJson(d, json);
+  Reading r;
+  parsePatientData(d["patientData"].as<JsonObjectConst>(), &r);
+  return r.sensorMinsLeft;
+}
+
+static void testSensorTimeLeft() {
+  const char *base = "{\"patientData\":{\"lastSG\":{\"sg\":120,\"timestamp\":\"2026-12-18T20:00:00Z\"},";
+  std::string j;
+  // 7 hours, 6 hours, 5 hours 30 left (minutes past the hour)
+  j = std::string(base) + "\"sensorDurationHours\":7,\"sensorDurationMinutes\":0}}";
+  CHECK(minsLeftFrom(j.c_str()) == 420);
+  j = std::string(base) + "\"sensorDurationHours\":6,\"sensorDurationMinutes\":0}}";
+  CHECK(minsLeftFrom(j.c_str()) == 360);
+  j = std::string(base) + "\"sensorDurationHours\":5,\"sensorDurationMinutes\":30}}";
+  CHECK(minsLeftFrom(j.c_str()) == 330);
+  // the same, if CareLink sends the whole time left in minutes
+  j = std::string(base) + "\"sensorDurationHours\":5,\"sensorDurationMinutes\":330}}";
+  CHECK(minsLeftFrom(j.c_str()) == 330);
+  // only hours
+  j = std::string(base) + "\"sensorDurationHours\":143}}";
+  CHECK(minsLeftFrom(j.c_str()) == 143 * 60);
+  // not sent, or impossible values
+  j = std::string(base) + "\"sensorState\":\"NO_ERROR_MESSAGE\"}}";
+  CHECK(minsLeftFrom(j.c_str()) == -1);
+  j = std::string(base) + "\"sensorDurationHours\":-1,\"sensorDurationMinutes\":-1}}";
+  CHECK(minsLeftFrom(j.c_str()) == -1);
+  j = std::string(base) + "\"sensorDurationHours\":9999}}";
+  CHECK(minsLeftFrom(j.c_str()) == -1);
+}
+
+static void testWarmUp() {
+  // warming up: no current reading, but the state and time left still come through
+  const char *json = "{\"patientData\":{\"sensorState\":\"WARM_UP\",\"sensorDurationHours\":168,\"sensorDurationMinutes\":0,"
+                     "\"lastSG\":{\"sg\":0,\"timestamp\":\"2026-12-18T20:00:00Z\"},\"sgs\":[]}}";
+  JsonDocument d;
+  deserializeJson(d, json);
+  Reading r;
+  int err = parsePatientData(d["patientData"].as<JsonObjectConst>(), &r);
+  CHECK(err == 1004);
+  CHECK(isWarmingUp(r.sensorState));
+  CHECK(r.sensorMinsLeft == 168 * 60);
+  CHECK(!isWarmingUp("NO_ERROR_MESSAGE"));
+  CHECK(!isWarmingUp(""));
+  CHECK(!isWarmingUp(nullptr));
+}
+
 int main() {
   testIso();
   testTrend();
@@ -151,6 +201,8 @@ int main() {
   testNoReading();
   testFallbackToSgs();
   testNegativeIob();
+  testSensorTimeLeft();
+  testWarmUp();
   if (failures) { printf("%d check(s) failed\n", failures); return 1; }
   printf("All CareLink parsing tests passed\n");
   return 0;
