@@ -47,4 +47,7 @@ int careLinkSensorMinutesLeft();
 // Wee Glo: true while a new sensor is warming up (from the last CareLink reply).
 bool careLinkWarmingUp();
 
+// Wee Glo: true when the sensor has ended and there is no current reading (from the last CareLink reply).
+bool careLinkSensorEnded();
+
 #endif

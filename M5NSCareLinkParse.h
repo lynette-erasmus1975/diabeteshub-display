@@ -174,6 +174,16 @@ inline bool isWarmingUp(const char *sensorState) {
   return sensorState != nullptr && strcmp(sensorState, "WARM_UP") == 0;
 }
 
+// Wee Glo: true when the sensor has ended and there is no current reading, so the last
+// number on screen would be old. Needs CareLink to say so: no time left on the sensor, or
+// the "change sensor" state. Never while warming up, and never while readings still come in.
+inline bool isSensorEnded(const char *sensorState, int sensorMinsLeft, bool haveReading) {
+  if (haveReading) return false;
+  if (isWarmingUp(sensorState)) return false;
+  if (sensorMinsLeft == 0) return true;
+  return sensorState != nullptr && strcmp(sensorState, "CHANGE_SENSOR") == 0;
+}
+
 // Time of one sensor glucose entry: "timestamp" (v13 endpoint) or "datetime" (older).
 inline time_t sgTime(JsonObjectConst sg, bool *hadZone) {
   const char *ts = sg["timestamp"] | (const char *)nullptr;

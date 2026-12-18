@@ -1995,13 +1995,18 @@ void draw_page() {
       // Otherwise the name, as before. CareLink sends the time left, not the start, so the day is
       // worked out from a 7-day sensor (15 days if more than 7 days are left).
       bool dhWarmingUp = (cfg.data_source == 3) && careLinkWarmingUp();
+      bool dhEnded = (cfg.data_source == 3) && !dhWarmingUp && careLinkSensorEnded();
+      bool dhNoNumber = dhWarmingUp || dhEnded;  // the last reading is old, so it isn't shown
       int dhSensorLeft = (cfg.data_source == 3) ? careLinkSensorMinutesLeft() : -1;
-      if (dhWarmingUp || dhSensorLeft > 0) {
+      if (dhWarmingUp || dhEnded || dhSensorLeft > 0) {
         char dhLine[32];
         uint16_t dhCol;
         if (dhWarmingUp) {
           strcpy(dhLine, "Sensor warming up");
           dhCol = 0x963F;                        // light blue #93C5FD
+        } else if (dhEnded) {
+          strcpy(dhLine, "Sensor ended");
+          dhCol = 0xF4E1;                        // amber
         } else if (dhSensorLeft <= DH_SENSOR_WARN_MINS) {
           if (dhSensorLeft >= 60) {
             int h = (dhSensorLeft + 30) / 60;    // to the nearest hour
@@ -2146,17 +2151,17 @@ void draw_page() {
       // Serial.print(", smaller_font = "); Serial.println(smaller_font);
       if( smaller_font ) {
         M5.Lcd.setFreeFont(FSSB18);
-        if (!dhWarmingUp) M5.Lcd.drawString(sensSgvStr, 0, 130);  // Wee Glo: no old number while warming up
+        if (!dhNoNumber) M5.Lcd.drawString(sensSgvStr, 0, 130);  // Wee Glo: no old number while warming up or after the sensor ends
       } else {
         M5.Lcd.setFreeFont(FSSB24);
-        if (!dhWarmingUp) M5.Lcd.drawString(sensSgvStr, 0, 120);
+        if (!dhNoNumber) M5.Lcd.drawString(sensSgvStr, 0, 120);
       }
       int tw=M5.Lcd.textWidth(sensSgvStr);
       // int th=M5.Lcd.fontHeight(GFXFF);
       // Serial.print("textWidth="); Serial.println(tw);
       // Serial.print("textHeight="); Serial.println(th);
     
-      if(ns.arrowAngle!=180 && !dhWarmingUp)
+      if(ns.arrowAngle!=180 && !dhNoNumber)
         drawArrow(0+tw+25, 120+40, 10, ns.arrowAngle+85, 40, 40, glColor);
     
       /*
@@ -2184,6 +2189,19 @@ void draw_page() {
         M5.Lcd.drawString("Warming up", 0, 128);
         M5.Lcd.setFreeFont(FSSB9);
         M5.Lcd.drawString("No reading yet", 2, 172);
+        M5.Lcd.setFreeFont(FSSB12);
+      }
+      // Wee Glo: after the sensor ends, the old number isn't shown as if it were current.
+      // "Sensor ended" and "Change the sensor" take its place, in amber.
+      if (dhEnded) {
+        M5.Lcd.fillRect(0, 48, 199, 50, TFT_BLACK);   // the change (+0.2)
+        M5.Lcd.setTextSize(1);
+        M5.Lcd.setTextDatum(TL_DATUM);
+        M5.Lcd.setTextColor(0xF4E1, TFT_BLACK);        // amber
+        M5.Lcd.setFreeFont(FSSB18);
+        M5.Lcd.drawString("Sensor ended", 0, 128);
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.drawString("Change the sensor", 2, 172);
         M5.Lcd.setFreeFont(FSSB12);
       }
       handleAlarmsInfoLine(&ns);
