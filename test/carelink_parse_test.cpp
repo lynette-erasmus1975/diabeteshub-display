@@ -192,6 +192,29 @@ static void testWarmUp() {
   CHECK(!isWarmingUp(nullptr));
 }
 
+static void testSensorEnded() {
+  // no time left and no current reading: ended
+  const char *json = "{\"patientData\":{\"sensorState\":\"NO_ERROR_MESSAGE\",\"sensorDurationHours\":0,\"sensorDurationMinutes\":0,"
+                     "\"lastSG\":{\"sg\":0,\"timestamp\":\"2026-12-25T06:00:00Z\"},\"sgs\":[]}}";
+  JsonDocument d;
+  deserializeJson(d, json);
+  Reading r;
+  int err = parsePatientData(d["patientData"].as<JsonObjectConst>(), &r);
+  CHECK(err == 1004);
+  CHECK(r.sensorMinsLeft == 0);
+  CHECK(isSensorEnded(r.sensorState, r.sensorMinsLeft, err == 0));
+  // "change sensor" state, time left not sent
+  CHECK(isSensorEnded("CHANGE_SENSOR", -1, false));
+  // still getting readings: not ended
+  CHECK(!isSensorEnded("CHANGE_SENSOR", 0, true));
+  // warming up: not ended
+  CHECK(!isSensorEnded("WARM_UP", 0, false));
+  // no reading but time left, or nothing known: not ended (today's screen stays)
+  CHECK(!isSensorEnded("NO_ERROR_MESSAGE", 300, false));
+  CHECK(!isSensorEnded("", -1, false));
+  CHECK(!isSensorEnded(nullptr, -1, false));
+}
+
 int main() {
   testIso();
   testTrend();
@@ -203,6 +226,7 @@ int main() {
   testNegativeIob();
   testSensorTimeLeft();
   testWarmUp();
+  testSensorEnded();
   if (failures) { printf("%d check(s) failed\n", failures); return 1; }
   printf("All CareLink parsing tests passed\n");
   return 0;
