@@ -2,6 +2,13 @@
 
 ## Revisions
 
+### 18 December 2026 (Wee Glo 2026121801: sensor running out, warm-up screen)
+
+* CareLink: `sensorDurationHours` / `sensorDurationMinutes` are now kept from each reply (also when there is no current reading). `carelink::sensorMinutesLeft()` reads the minutes either as minutes past the hour (under 60) or as the whole time left, and ignores impossible values. Unit tests added for 7, 6 and 5.5 hours left, missing values and warm-up.
+* When 6 hours or less are left, Wee Glo says "Warning. Six hours of sensor left." once per sensor, at the alarm volume, day or night (16 kHz 8-bit clips in `WeeGloVoice.h`, woman or man). Whether it has spoken is kept in its own NVS namespace (`wgsensor`), so a restart doesn't repeat it; it resets when a new sensor reports more than 6 hours.
+* The line under the time shows "Sensor: N hours left" in amber from 6 hours down (minutes in the last hour), and "Sensor warming up" during warm-up. While warming up, the old number, arrow and change are not drawn; "Warming up..." takes their place.
+* New settings under Alarms & sounds: `sensor_warn` (on by default), `warn_voice` (0 = woman, 1 = man), and a Play test button (`/sensorwarntest`).
+
 
 ### 11 October 2026 (Medtronic CareLink data source)
 

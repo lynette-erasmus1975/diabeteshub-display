@@ -114,6 +114,8 @@ void readConfigFromFlash(tConfig *cfg) {
     cfg->snd_alarm_at_startup = prefs.getInt("snd_alarm_start", 0);
     cfg->warning_volume = prefs.getInt("warning_volume", 30);
     cfg->alarm_volume = prefs.getInt("alarm_volume", 100);
+    cfg->sensor_warn = prefs.getInt("sensor_warn", 1);
+    cfg->warn_voice = prefs.getInt("warn_voice", 0);
     cfg->brightness1 = prefs.getInt("brightness1", 50);
     cfg->brightness2 = prefs.getInt("brightness2", 100);
     cfg->brightness3 = prefs.getInt("brightness3", 10);
@@ -205,6 +207,8 @@ void saveConfigToFlash(tConfig *cfg) {
     prefs.putInt("snd_alarm_start", cfg->snd_alarm_at_startup);
     prefs.putInt("warning_volume", cfg->warning_volume);
     prefs.putInt("alarm_volume", cfg->alarm_volume);
+    prefs.putInt("sensor_warn", cfg->sensor_warn);
+    prefs.putInt("warn_voice", cfg->warn_voice);
     prefs.putInt("brightness1", cfg->brightness1);
     prefs.putInt("brightness2", cfg->brightness2);
     prefs.putInt("brightness3", cfg->brightness3);

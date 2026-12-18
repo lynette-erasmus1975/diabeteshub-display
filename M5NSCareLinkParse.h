@@ -147,7 +147,32 @@ struct Reading {
   int history[10] = {0};   // [0] = current, [k] = reading about k*5 minutes earlier, 0 = gap
   char sensorState[32] = "";
   int timeShiftHours = 0;  // time-zone correction applied (for the log)
+  int sensorMinsLeft = -1; // Wee Glo: time left on the current sensor in minutes, -1 = not known
 };
+
+// Wee Glo: time left on the sensor, from sensorDurationHours and sensorDurationMinutes.
+// sensorDurationMinutes is read as the minutes past the hour when it is under 60, and as
+// the whole time left in minutes when it is 60 or more, so either reading gives the right
+// answer. Returns -1 when CareLink doesn't say, or the value can't be a real sensor.
+inline int sensorMinutesLeft(JsonObjectConst pd) {
+  if (pd.isNull()) return -1;
+  JsonVariantConst vh = pd["sensorDurationHours"];
+  JsonVariantConst vm = pd["sensorDurationMinutes"];
+  if (vh.isNull() && vm.isNull()) return -1;
+  long h = vh.isNull() ? -1 : vh.as<long>();
+  long m = vm.isNull() ? -1 : vm.as<long>();
+  long total;
+  if (m >= 60) total = m;                       // whole time left in minutes
+  else if (h >= 0) total = h * 60 + (m > 0 ? m : 0);
+  else return -1;
+  if (total < 0 || total > 16L * 24 * 60) return -1; // longer than any sensor lasts: not a real value
+  return (int)total;
+}
+
+// Wee Glo: true while a new sensor is warming up.
+inline bool isWarmingUp(const char *sensorState) {
+  return sensorState != nullptr && strcmp(sensorState, "WARM_UP") == 0;
+}
 
 // Time of one sensor glucose entry: "timestamp" (v13 endpoint) or "datetime" (older).
 inline time_t sgTime(JsonObjectConst sg, bool *hadZone) {
@@ -163,6 +188,7 @@ inline int parsePatientData(JsonObjectConst pd, Reading *r) {
   if (pd.isNull()) return 1004;
 
   strncpy(r->sensorState, pd["sensorState"] | "", sizeof(r->sensorState) - 1);
+  r->sensorMinsLeft = sensorMinutesLeft(pd);
 
   // Time-zone correction (same rule as xDrip): pump-local times can arrive labelled as
   // UTC. lastConduitUpdateServerDateTime is the server's own epoch-ms clock, so the

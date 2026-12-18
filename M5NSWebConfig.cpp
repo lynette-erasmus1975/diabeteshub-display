@@ -441,6 +441,14 @@ void handleRoot() {
   rowToggle(message, "Test alarm at startup", cfg.snd_alarm_at_startup, "snd_alarm_at_startup", "al");
   rowEdit(message, "Warning sound volume", String(cfg.warning_volume) + "%", "sndAlarms", "al", "t");
   rowEdit(message, "Alarm sound volume", String(cfg.alarm_volume) + "%", "sndAlarms", "al", "t");
+  // Wee Glo: the spoken warning when the sensor has 6 hours left
+  rowToggle(message, "Sensor running out (6 hours left)", cfg.sensor_warn, "sensor_warn", "al");
+  message += "<div class=\"row\"><span>Warning voice</span><span class=\"seg\">";
+  message += "<a"; if (cfg.warn_voice != 1) message += " class=\"act\""; message += " href=\"switch?param=warn_voice&v=0&s=al\">Woman</a>";
+  message += "<a"; if (cfg.warn_voice == 1) message += " class=\"act\""; message += " href=\"switch?param=warn_voice&v=1&s=al\">Man</a>";
+  message += "</span><span class=\"note\">Says \"Warning, six hours of sensor left\" once, at the alarm sound volume. CareLink only for now.</span></div>\r\n";
+  message += "<div class=\"row\"><span>Hear it now</span><span><button type=\"button\" class=\"btn2\" "
+             "onclick=\"var b=this;b.disabled=true;b.textContent='Playing...';fetch('/sensorwarntest').catch(function(){}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Play test';},2500);});\">Play test</button></span></div>\r\n";
   message += "</details>\r\n";
 
   // ---- WiFi & network ----
@@ -878,6 +886,13 @@ void handleSwitchConfig() {
       }
       else if(param.equals("snd_alarm_at_startup")) {
         cfg.snd_alarm_at_startup = !cfg.snd_alarm_at_startup;
+      }
+      else if(param.equals("sensor_warn")) {      // Wee Glo: sensor running out
+        cfg.sensor_warn = !cfg.sensor_warn;
+      }
+      else if(param.equals("warn_voice")) {       // Wee Glo: 0 = woman, 1 = man
+        if(haveVal && (val==0 || val==1)) cfg.warn_voice = val;
+        else cfg.warn_voice = cfg.warn_voice ? 0 : 1;
       }
       else if(param.equals("info_line")) {
         if(haveVal && val>=0 && val<=3)

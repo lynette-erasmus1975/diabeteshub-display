@@ -91,6 +91,7 @@ Adafruit_NeoPixel pixels(10, 15, NEO_GRB + NEO_KHZ800);
 #include "WeeGloImprov.h"
 #include "WeeGloBoot.h"
 #include "WeeGloUnicorn.h"
+#include "WeeGloVoice.h"  // Wee Glo: the spoken "six hours of sensor left" warning
 
 #include <Wire.h>     //The DHT12 uses I2C comunication.
 #include "DHT12.h"
@@ -102,7 +103,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026112204");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026121801");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -660,6 +661,63 @@ void sndWarning() {
       pixels.show();
     }
   }
+}
+
+// ---- Wee Glo: sensor running out ------------------------------------------------------
+// CareLink sends the time left on the sensor with every reply. When 6 hours or less are left,
+// Wee Glo says "Warning. Six hours of sensor left." once, at the alarm volume, day or night,
+// in the voice chosen on the settings page. "Sensor: N hours left" then stays on screen in
+// amber until the sensor is changed. Whether it has spoken is kept on the device, so a
+// restart doesn't say it again for the same sensor.
+#define DH_SENSOR_WARN_MINS 360
+static int dhSensorWarned = -1;   // -1 = not read yet, 0 = not said for this sensor, 1 = said
+
+void dhSaySensorWarning() {
+  const int8_t *clip = cfg.warn_voice == 1 ? wgVoiceMan : wgVoiceWoman;
+  size_t len = cfg.warn_voice == 1 ? wgVoiceManLen : wgVoiceWomanLen;
+  int vol = cfg.dev_mode ? 1 : cfg.alarm_volume;
+#if defined(DEVICE_JC3248W535) || defined(DEVICE_WS_TOUCH_LCD_35)
+  // These screens can only play tones: three soft notes in place of the voice.
+  (void)clip; (void)len;
+  for (int i = 0; i < 3; i++) { play_tone(880, 200, vol); delay(150); }
+#else
+  M5.Speaker.setVolume(map(vol, 0, 100, 0, 255));
+  M5.Speaker.playRaw(clip, len, 16000, false, 1, -1, true);
+  delay(20);
+  while (M5.Speaker.isPlaying()) delay(5);
+#endif
+}
+
+static void dhSensorWarnedStore(int v) {
+  dhSensorWarned = v;
+  Preferences p;
+  if (p.begin("wgsensor", false)) { p.putInt("warned", v); p.end(); }
+}
+
+void dhSensorWarningCheck() {
+  if (cfg.data_source != 3) return;               // CareLink only for now
+  int left = careLinkSensorMinutesLeft();
+  if (left < 0) return;                           // CareLink didn't say
+  if (dhSensorWarned < 0) {
+    Preferences p;
+    dhSensorWarned = 0;
+    if (p.begin("wgsensor", true)) { dhSensorWarned = p.getInt("warned", 0); p.end(); }
+  }
+  if (left > DH_SENSOR_WARN_MINS) {               // a new sensor: ready to warn again
+    if (dhSensorWarned != 0) dhSensorWarnedStore(0);
+    return;
+  }
+  if (left == 0 || dhSensorWarned == 1) return;   // ended, or already said for this sensor
+  dhSensorWarnedStore(1);                         // stored first, so it is said once only
+  if (!cfg.sensor_warn) return;                   // switched off: the screen line still shows
+  Serial.printf("[Wee Glo] sensor warning, %d min left\r\n", left);
+  dhSaySensorWarning();
+}
+
+// The "Hear it now" button on the settings page.
+void handleSensorWarnTest() {
+  w3srv.send(204, "text/plain", "");
+  dhSaySensorWarning();
 }
 
 void drawIcon(int16_t x, int16_t y, const uint8_t *bitmap, uint16_t color) {
@@ -1931,8 +1989,35 @@ void draw_page() {
           drawIcon(icon_xpos[0], icon_ypos[0], (uint8_t*)warning_icon16x16, TFT_LIGHTGREY);
       }
               
-      M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
-      M5.Lcd.drawString(cfg.userName, 0, 24);
+      // Wee Glo: the line under the time shows the sensor state when there's something to say
+      // (CareLink only): "Sensor warming up", or "Sensor: N hours left" in amber once 6 hours
+      // or less are left. Otherwise the name, as before.
+      bool dhWarmingUp = (cfg.data_source == 3) && careLinkWarmingUp();
+      int dhSensorLeft = (cfg.data_source == 3) ? careLinkSensorMinutesLeft() : -1;
+      if (dhWarmingUp || (dhSensorLeft > 0 && dhSensorLeft <= DH_SENSOR_WARN_MINS)) {
+        char dhLine[32];
+        uint16_t dhCol;
+        if (dhWarmingUp) {
+          strcpy(dhLine, "Sensor warming up");
+          dhCol = 0xD73F;                        // soft white-blue
+        } else {
+          if (dhSensorLeft >= 60) {
+            int h = (dhSensorLeft + 30) / 60;    // to the nearest hour
+            snprintf(dhLine, sizeof(dhLine), "Sensor: %d hour%s left", h, h == 1 ? "" : "s");
+          } else {
+            snprintf(dhLine, sizeof(dhLine), "Sensor: %d min left", dhSensorLeft);
+          }
+          dhCol = 0xF4E1;                        // amber
+        }
+        M5.Lcd.fillRect(0, 24, 199, 24, TFT_BLACK);
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.setTextColor(dhCol, TFT_BLACK);
+        M5.Lcd.drawString(dhLine, 0, 27);
+        M5.Lcd.setFreeFont(FSSB12);
+      } else {
+        M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
+        M5.Lcd.drawString(cfg.userName, 0, 24);
+      }
       
       if(cfg.show_COB_IOB) {
         M5.Lcd.setFreeFont(FSSB12);
@@ -2052,17 +2137,17 @@ void draw_page() {
       // Serial.print(", smaller_font = "); Serial.println(smaller_font);
       if( smaller_font ) {
         M5.Lcd.setFreeFont(FSSB18);
-        M5.Lcd.drawString(sensSgvStr, 0, 130);
+        if (!dhWarmingUp) M5.Lcd.drawString(sensSgvStr, 0, 130);  // Wee Glo: no old number while warming up
       } else {
         M5.Lcd.setFreeFont(FSSB24);
-        M5.Lcd.drawString(sensSgvStr, 0, 120);
+        if (!dhWarmingUp) M5.Lcd.drawString(sensSgvStr, 0, 120);
       }
       int tw=M5.Lcd.textWidth(sensSgvStr);
       // int th=M5.Lcd.fontHeight(GFXFF);
       // Serial.print("textWidth="); Serial.println(tw);
       // Serial.print("textHeight="); Serial.println(th);
     
-      if(ns.arrowAngle!=180)
+      if(ns.arrowAngle!=180 && !dhWarmingUp)
         drawArrow(0+tw+25, 120+40, 10, ns.arrowAngle+85, 40, 40, glColor);
     
       /*
@@ -2078,6 +2163,18 @@ void draw_page() {
       */
 
       drawMiniGraph(&ns);
+      // Wee Glo: while a new sensor warms up, the last reading is old, so it isn't shown as if
+      // it were current. "Warming up..." takes the place of the number, arrow and change.
+      if (dhWarmingUp) {
+        M5.Lcd.fillRect(0, 48, 199, 50, TFT_BLACK);   // the change (+0.2)
+        M5.Lcd.setTextSize(1);
+        M5.Lcd.setTextDatum(TL_DATUM);
+        M5.Lcd.setFreeFont(FSSB24);
+        M5.Lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        M5.Lcd.drawString("Warming", 0, 118);
+        M5.Lcd.drawString("up...", 0, 166);
+        M5.Lcd.setFreeFont(FSSB12);
+      }
       handleAlarmsInfoLine(&ns);
       drawLogWarningIcon();
     }
@@ -2794,6 +2891,7 @@ void setup() {
       w3srv.on("/carelink", handleCareLink);
       w3srv.on("/lighttest", handleLightTest);
       w3srv.on("/soundtest", handleSoundTest);
+      w3srv.on("/sensorwarntest", handleSensorWarnTest);
       w3srv.on("/inline", []() {
         w3srv.send(200, "text/plain", "this is inline and works as well");
       });
@@ -2844,6 +2942,7 @@ void loop() {
       if((sensorDifSec>305) && (rcnt>3)) {
         rcnt = 0;
         readDataSource();
+        dhSensorWarningCheck();  // Wee Glo: "six hours of sensor left", once per sensor
         if(rcnt==4) {
           M5.Lcd.fillScreen(BLACK);
           M5.Lcd.setTextColor(WHITE);

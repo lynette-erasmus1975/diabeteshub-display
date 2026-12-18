@@ -48,6 +48,8 @@ struct tConfig {
   int warning_volume = 30;
   char alarm_music[64];
   int alarm_volume = 100;
+  int sensor_warn = 1;  // Wee Glo: say "Warning, six hours of sensor left" (CareLink), 1 = on
+  int warn_voice = 0;   // Wee Glo: voice for that warning, 0 = woman, 1 = man
   int LED_strip_mode = 0; // 0 = off, 1 = visualize sound, 2 = show warnings and alarms, 3 = light always
   int LED_strip_pin = 15; // pin that controls LEDs, 15 = M5Stack Fire internal pin, 21 = red PORT A connector, 26 = black PORT B connector
   int LED_strip_count = 10; // 10 = number of M5Stack Fire internal pins,

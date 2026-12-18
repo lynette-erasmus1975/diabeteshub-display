@@ -1,3 +1,7 @@
+Wee Glo 2026121801
+- Sensor running out: when there are 6 hours of sensor left, Wee Glo says "Warning, six hours of sensor left" once, at the alarm volume, and shows "Sensor: 6 hours left" in amber until the sensor is changed. Choose a woman's or a man's voice, or switch it off, under Alarms & sounds. CareLink only for now.
+- While a new sensor warms up, Wee Glo shows "Warming up..." instead of the last reading, so an old number is never mistaken for a new one.
+
 Wee Glo 2026112204
 - The unicorn number: a steady 5.5 in the daytime (7am to 9pm) shows a unicorn on Wee Glo's screen with a little sparkle and the rainbow lights, then the reading comes back. Try it from "What Wee Glo is doing".
 - Side lights now start at 25% brightness on a new Wee Glo. A brightness you've already saved stays the same.

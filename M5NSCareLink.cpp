@@ -59,6 +59,8 @@ static String clUsername, clRole, clPatientId, clPatientName;
 
 static bool clNeedsSignIn = false;
 static String clLastError;
+static int clSensorMinsLeft = -1;  // Wee Glo: time left on the sensor, -1 = not known
+static bool clWarmingUp = false;    // Wee Glo: a new sensor is warming up
 
 // ---------------------------------------------------------------------------------
 // helpers
@@ -473,6 +475,8 @@ int readCareLink(tConfig *cfg, struct NSinfo *ns) {
     f["lastConduitDateTime"] = true;
     f["lastConduitUpdateServerDateTime"] = true;
     f["sensorState"] = true;
+    f["sensorDurationHours"] = true;   // Wee Glo: time left on the sensor
+    f["sensorDurationMinutes"] = true;
     JsonDocument doc;
     DeserializationError jerr = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
@@ -483,6 +487,8 @@ int readCareLink(tConfig *cfg, struct NSinfo *ns) {
 
     carelink::Reading r;
     err = carelink::parsePatientData(doc["patientData"].as<JsonObjectConst>(), &r);
+    clSensorMinsLeft = r.sensorMinsLeft;              // Wee Glo: kept with or without a reading
+    clWarmingUp = carelink::isWarmingUp(r.sensorState);
     if (err) {
       clLastError = String("No current reading") + (strlen(r.sensorState) ? String(" (") + r.sensorState + ")" : String(""));
       addErrorLog(err);
@@ -686,3 +692,7 @@ String careLinkStatus() {
   }
   return "Signed in";
 }
+
+// Wee Glo: time left on the current sensor and the warm-up state, from the last CareLink reply.
+int careLinkSensorMinutesLeft() { return clSensorMinsLeft; }
+bool careLinkWarmingUp() { return clWarmingUp; }

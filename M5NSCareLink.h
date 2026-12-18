@@ -41,4 +41,10 @@ void careLinkSignOut();
 // One-line status for the setup page, e.g. "Signed in, following Jane" or the last error.
 String careLinkStatus();
 
+// Wee Glo: minutes left on the current sensor from the last CareLink reply, -1 if not known.
+int careLinkSensorMinutesLeft();
+
+// Wee Glo: true while a new sensor is warming up (from the last CareLink reply).
+bool careLinkWarmingUp();
+
 #endif
