@@ -104,7 +104,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026121804");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026121805");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -710,7 +710,7 @@ void dhSensorWarningCheck() {
   }
   if (left == 0 || dhSensorWarned == 1) return;   // ended, or already said for this sensor
   dhSensorWarnedStore(1);                         // stored first, so it is said once only
-  if (!cfg.sensor_warn || !cfg.alarms_on) return;  // switched off, or all alarms off: the screen line still shows
+  if (!cfg.sensor_warn) return;                   // switched off: the screen line still shows (kept with alarms off)
   Serial.printf("[Wee Glo] sensor warning, %d min left\r\n", left);
   dhSaySensorWarning();
 }
@@ -2891,7 +2891,7 @@ void setup() {
     } else {
       // normal startup so decide by M5NS.INI if to play startup sound
       // Wee Glo start-up chime: played with the side lights below, or on its own when they're off
-      bool wgChime = cfg.alarms_on && cfg.snd_warning_at_startup && cfg.warning_volume > 0;
+      bool wgChime = cfg.snd_warning_at_startup && cfg.warning_volume > 0;   // Wee Glo: the jingle plays even with alarms off
       bool wgLights = (cfg.LED_strip_mode != 0 && cfg.LED_strip_count > 0);
       if(wgChime && !wgLights) {
         dhWeeGloChime();
