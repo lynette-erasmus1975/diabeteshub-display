@@ -184,6 +184,38 @@ inline bool isSensorEnded(const char *sensorState, int sensorMinsLeft, bool have
   return sensorState != nullptr && strcmp(sensorState, "CHANGE_SENSOR") == 0;
 }
 
+// Wee Glo: keeps the sensor time left steady. While its data was stuck on 19 Dec 2026, CareLink
+// sent a time left that turned "Sensor: day 2 of 7" into "day 8 of 15". On one sensor the time
+// left only goes down, so a jump up is taken only for a new sensor: after a warm-up or the old
+// sensor ending, or once the higher value has held for 3 hours (a sensor changed unseen).
+// The sensor length (7 or 15 days) is set once per sensor, from its first value.
+struct SensorTrack {
+  int minsLeft = -1;          // the time left Wee Glo uses, -1 = not known
+  int days = 7;               // sensor length, set once per sensor
+  bool newSensor = false;     // a warm-up or an ended sensor was seen since
+  long jumpSince = -1;        // when a jump up was first seen (seconds), -1 = none
+};
+
+inline void sensorTrackAccept(SensorTrack *t, int raw) {
+  t->minsLeft = raw;
+  t->days = raw > 7 * 1440 ? 15 : 7;
+  t->newSensor = false;
+  t->jumpSince = -1;
+}
+
+inline void trackSensor(SensorTrack *t, int raw, bool warmingUp, bool ended, long nowSecs) {
+  if (warmingUp || ended) t->newSensor = true;
+  if (raw < 0) return;                                  // CareLink didn't say: keep what we had
+  if (t->minsLeft < 0 || t->newSensor) { sensorTrackAccept(t, raw); return; }
+  if (raw <= t->minsLeft + 60) {                        // going down, as it should (an hour's slack)
+    t->minsLeft = raw;
+    t->jumpSince = -1;
+    return;
+  }
+  if (t->jumpSince < 0) t->jumpSince = nowSecs;         // a jump up: wait and see
+  if (nowSecs - t->jumpSince >= 3 * 3600) sensorTrackAccept(t, raw);
+}
+
 // Time of one sensor glucose entry: "timestamp" (v13 endpoint) or "datetime" (older).
 inline time_t sgTime(JsonObjectConst sg, bool *hadZone) {
   const char *ts = sg["timestamp"] | (const char *)nullptr;

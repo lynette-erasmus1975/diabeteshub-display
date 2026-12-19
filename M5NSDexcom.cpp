@@ -11,6 +11,7 @@
 #define ARDUINOJSON_USE_LONG_LONG 1
 #include <ArduinoJson.h>
 #include "M5NSDexcom.h"
+#include "WeeGloRestart.h"
 #include "externs.h"
 
 static const char* DEX_SERVERS[3] = {
@@ -148,7 +149,7 @@ static int dexAuthenticate(WiFiClientSecure &client, const char *baseUrl, const 
 
 int readDexcom(tConfig *cfg, struct NSinfo *ns) {
   if (WiFiMultiple.run() != WL_CONNECTED) {
-    ESP.restart();
+    wgRestart(WG_WHY_WIFI);
   }
 
   if (dexCredentialError) {

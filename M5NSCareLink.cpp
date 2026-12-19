@@ -28,6 +28,7 @@
 #define ARDUINOJSON_USE_LONG_LONG 1
 #include <ArduinoJson.h>
 #include "M5NSCareLink.h"
+#include "WeeGloRestart.h"
 #include "M5NSCareLinkParse.h"
 #include "M5NSDexcom.h" // reuses directionToArrowAngle()
 #include "externs.h"
@@ -59,7 +60,7 @@ static String clUsername, clRole, clPatientId, clPatientName;
 
 static bool clNeedsSignIn = false;
 static String clLastError;
-static int clSensorMinsLeft = -1;  // Wee Glo: time left on the sensor, -1 = not known
+static carelink::SensorTrack clSensor;  // Wee Glo: time left on the sensor, kept steady (see trackSensor)
 static bool clWarmingUp = false;    // Wee Glo: a new sensor is warming up
 static bool clSensorEnded = false;  // Wee Glo: the sensor has ended and there is no current reading
 
@@ -407,7 +408,7 @@ static int loadSession(WiFiClientSecure &client, tConfig *cfg) {
 
 int readCareLink(tConfig *cfg, struct NSinfo *ns) {
   if (WiFiMultiple.run() != WL_CONNECTED) {
-    ESP.restart();
+    wgRestart(WG_WHY_WIFI);
   }
   loadCreds();
   if (clNeedsSignIn || clRefresh.length() == 0) {
@@ -488,9 +489,9 @@ int readCareLink(tConfig *cfg, struct NSinfo *ns) {
 
     carelink::Reading r;
     err = carelink::parsePatientData(doc["patientData"].as<JsonObjectConst>(), &r);
-    clSensorMinsLeft = r.sensorMinsLeft;              // Wee Glo: kept with or without a reading
     clWarmingUp = carelink::isWarmingUp(r.sensorState);
     clSensorEnded = carelink::isSensorEnded(r.sensorState, r.sensorMinsLeft, err == 0);
+    carelink::trackSensor(&clSensor, r.sensorMinsLeft, clWarmingUp, clSensorEnded, (long)(millis() / 1000));
     if (err) {
       clLastError = String("No current reading") + (strlen(r.sensorState) ? String(" (") + r.sensorState + ")" : String(""));
       addErrorLog(err);
@@ -696,6 +697,7 @@ String careLinkStatus() {
 }
 
 // Wee Glo: time left on the current sensor and the warm-up state, from the last CareLink reply.
-int careLinkSensorMinutesLeft() { return clSensorMinsLeft; }
+int careLinkSensorMinutesLeft() { return clSensor.minsLeft; }
+int careLinkSensorDays() { return clSensor.days; }
 bool careLinkWarmingUp() { return clWarmingUp; }
 bool careLinkSensorEnded() { return clSensorEnded; }

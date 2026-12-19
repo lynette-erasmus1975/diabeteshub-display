@@ -18,6 +18,7 @@
 #include "M5NSDexcom.h"
 #include "M5NSLibre.h"
 #include "M5NSCareLink.h"
+#include "WeeGloRestart.h"
 #include "externs.h"
 
 // OTA firmware is served straight from this repo (raw.githubusercontent.com, master
@@ -673,7 +674,7 @@ void otaRunUpdate() {
       M5.Lcd.println("Restarting ...");
       M5.update();
       delay(1000);
-      ESP.restart();
+      wgRestart(WG_WHY_UPDATE);
       break;
   }
 }
@@ -748,7 +749,7 @@ void handleUpdate() {
 
         M5.update();
         delay(1000);
-        ESP.restart();
+        wgRestart(WG_WHY_UPDATE);
         break;
     }    
   } else {
@@ -1506,11 +1507,11 @@ void handleSaveConfig() {
     M5.update();
     WiFi.softAPdisconnect(true);
     delay(1000);
-    ESP.restart();
+    wgRestart(WG_WHY_SETTINGS);
   } else if (restartPending) {
     M5.update();
     delay(1000);
-    ESP.restart();
+    wgRestart(WG_WHY_SETTINGS);
   } else {
     M5.Lcd.fillScreen(BLACK);
     draw_page();
@@ -1610,7 +1611,7 @@ void handleClearConfigFlash() {
     prefs.clear();
     prefs.end();
   }
-  ESP.restart();
+  wgRestart(WG_WHY_SETTINGS);
 }
 
 void handleNotFound() {
@@ -1981,7 +1982,7 @@ void handleWeeGloCard() {
     delay(500);
     if (cfg.is_task_bootstrapping) WiFi.softAPdisconnect(true);
     delay(1000);
-    ESP.restart();
+    wgRestart(WG_WHY_SETTINGS);
     return;
   }
 

@@ -43,6 +43,7 @@ String careLinkStatus();
 
 // Wee Glo: minutes left on the current sensor from the last CareLink reply, -1 if not known.
 int careLinkSensorMinutesLeft();
+int careLinkSensorDays();       // Wee Glo: 7 or 15, set once per sensor
 
 // Wee Glo: true while a new sensor is warming up (from the last CareLink reply).
 bool careLinkWarmingUp();

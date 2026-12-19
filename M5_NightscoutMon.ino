@@ -92,6 +92,7 @@ Adafruit_NeoPixel pixels(10, 15, NEO_GRB + NEO_KHZ800);
 #include "WeeGloBoot.h"
 #include "WeeGloUnicorn.h"
 #include "WeeGloVoice.h"  // Wee Glo: the spoken "six hours of sensor left" warning
+#include "WeeGloRestart.h"  // Wee Glo: why it last restarted, for the Error Log
 
 #include <Wire.h>     //The DHT12 uses I2C comunication.
 #include "DHT12.h"
@@ -103,7 +104,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026121801");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026121802");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -1153,7 +1154,11 @@ void drawMiniGraph(struct NSinfo *ns){
 }
 
 // Dispatches to the active glucose data source, selected by cfg.data_source.
-int readDataSource() {
+// Wee Glo: when the data was last checked and how it went, for the Error Log screen.
+time_t wgLastCheck = 0;
+int wgLastCheckErr = 0;
+
+static int readDataSourceNow() {
   switch(cfg.data_source) {
     case 1:
       return readDexcom(&cfg, &ns);
@@ -1164,6 +1169,45 @@ int readDataSource() {
     default:
       return readNightscout(cfg.url, cfg.token, &ns);
   }
+}
+
+int readDataSource() {
+  int err = readDataSourceNow();
+  wgLastCheck = time(nullptr);
+  wgLastCheckErr = err;
+  return err;
+}
+
+// Wee Glo: three lines on the Error Log screen, in yellow, so one photo shows where data got stuck:
+//   Last new reading: 04:35     (the time of the newest reading the data source had)
+//   CareLink checked: 05:04 OK  (when Wee Glo last asked, and the error code if it failed)
+//   Restarted 04:52: power      (when Wee Glo last started, and why)
+void wgDrawCheckLines(int y) {
+  char line[48];
+  char hm[8];
+  struct tm t;
+  M5.Lcd.setTextColor(TFT_YELLOW, TFT_BLACK);
+  strcpy(hm, "--:--");
+  if (ns.sensTime > 0) { localtime_r(&ns.sensTime, &t); strftime(hm, sizeof(hm), "%H:%M", &t); }
+  snprintf(line, sizeof(line), "Last new reading: %s", hm);
+  M5.Lcd.drawString(line, 0, y);
+  const char *src = cfg.data_source == 3 ? "CareLink" : cfg.data_source == 2 ? "Libre" :
+                    cfg.data_source == 1 ? "Dexcom" : "Nightscout";
+  if (wgLastCheck > 0) {
+    localtime_r(&wgLastCheck, &t);
+    strftime(hm, sizeof(hm), "%H:%M", &t);
+    if (wgLastCheckErr == 0) snprintf(line, sizeof(line), "%s checked: %s OK", src, hm);
+    else snprintf(line, sizeof(line), "%s checked: %s %d", src, hm, wgLastCheckErr);
+  } else {
+    snprintf(line, sizeof(line), "%s checked: not yet", src);
+  }
+  M5.Lcd.drawString(line, 0, y + 18);
+  time_t started = time(nullptr) - (time_t)(millis() / 1000);
+  strcpy(hm, "--:--");
+  if (time(nullptr) > 1700000000) { localtime_r(&started, &t); strftime(hm, sizeof(hm), "%H:%M", &t); }
+  snprintf(line, sizeof(line), "Restarted %s: %s", hm, wgRestartReason());
+  M5.Lcd.drawString(line, 0, y + 36);
+  M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
 }
 
 int readNightscout(char *url, char *token, struct NSinfo *ns) {
@@ -1531,7 +1575,7 @@ int readNightscout(char *url, char *token, struct NSinfo *ns) {
     http.end();
   } else {
     // WiFi not connected
-    ESP.restart();
+    wgRestart(WG_WHY_WIFI);
   }
 
   M5.Lcd.fillRect(icon_xpos[0], icon_ypos[0], 16, 16, BLACK);
@@ -1993,7 +2037,7 @@ void draw_page() {
       //   "Sensor: day 3 of 7" in pale blue, "Sensor: day 7 of 7" in amber on the last day,
       //   "Sensor: 6 hours left" in amber from 6 hours down, "Sensor warming up" in light blue.
       // Otherwise the name, as before. CareLink sends the time left, not the start, so the day is
-      // worked out from a 7-day sensor (15 days if more than 7 days are left).
+      // worked out from the sensor length (7 or 15 days), which is set once per sensor.
       bool dhWarmingUp = (cfg.data_source == 3) && careLinkWarmingUp();
       bool dhEnded = (cfg.data_source == 3) && !dhWarmingUp && careLinkSensorEnded();
       bool dhNoNumber = dhWarmingUp || dhEnded;  // the last reading is old, so it isn't shown
@@ -2016,7 +2060,7 @@ void draw_page() {
           }
           dhCol = 0xF4E1;                        // amber
         } else {
-          int days = dhSensorLeft > 7 * 1440 ? 15 : 7;
+          int days = careLinkSensorDays();       // 7 or 15, set once per sensor
           int day = (days * 1440 - dhSensorLeft) / 1440 + 1;
           if (day < 1) day = 1;
           if (day > days) day = days;
@@ -2572,16 +2616,17 @@ void draw_page() {
       if(err_log_ptr==0) {
         M5.Lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
         M5.Lcd.drawString("no errors in log", 0, 20);
+        wgDrawCheckLines(20+3*18);
       } else {
         // Each entry: timestamp at x=0, message starting at x=132 and word-wrapping
         // onto full-width continuation lines so nothing is clipped at the screen edge.
         int lineH = 18;
         int rightEdge = M5.Lcd.width() - 2;
         int y = 20;
-        int lineBudget = 6; // message rows available before the "Total errors" line at row 6
+        int lineBudget = 2; // Wee Glo: 2 rows of errors (the newest), then the check lines and "Total errors"
         int linesUsed = 0;
         char msg[96];
-        for(int i=0; i<err_log_ptr && linesUsed<lineBudget; i++) {
+        for(int i=err_log_ptr-1; i>=0 && linesUsed<lineBudget; i--) {   // Wee Glo: newest first
           M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
           sprintf(tmpStr, "%02d.%02d.%02d:%02d", err_log[i].err_time.tm_mday, err_log[i].err_time.tm_mon+1, err_log[i].err_time.tm_hour, err_log[i].err_time.tm_min);
           M5.Lcd.drawString(tmpStr, 0, y);
@@ -2596,6 +2641,8 @@ void draw_page() {
           y += used*lineH;
           linesUsed += used;
         }
+        M5.Lcd.setFreeFont(FM9);
+        wgDrawCheckLines(20+3*18);
         M5.Lcd.setFreeFont(FMB9);
         M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
         sprintf(tmpStr, "Total errors %d", err_log_count);
@@ -2690,6 +2737,7 @@ void draw_page() {
 
 // the setup routine runs once when M5Stack starts up
 void setup() {
+    wgRestartInit();  // Wee Glo: why the last restart happened, read before anything else
     // initialize the M5Stack object (M5Unified auto-detects Basic/Fire/Core2/CoreS3)
     auto M5cfg = M5.config();
     M5cfg.clear_display = true;
@@ -3004,7 +3052,7 @@ void loop() {
         preferences.putBool("SoftReset", true);
         preferences.putLong64("SnoozeUntil", snoozeUntil);
         preferences.end();
-        ESP.restart();
+        wgRestart(WG_WHY_ERRORS);
       }
       char lastResetTime[10];
       strcpy(lastResetTime, "Unknown");
@@ -3018,7 +3066,7 @@ void loop() {
           preferences.putBool("SoftReset", true);
           preferences.putLong64("SnoozeUntil", snoozeUntil);
           preferences.end();
-          ESP.restart();
+          wgRestart(WG_WHY_PLANNED);
         }
       }
       if((dispPage==0) && cfg.show_current_time) {

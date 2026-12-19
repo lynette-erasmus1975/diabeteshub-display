@@ -1,3 +1,7 @@
+Wee Glo 2026121802
+- Fixed: the sensor day could jump (for example to "day 8 of 15") while CareLink's data was stuck. Wee Glo now keeps the right day, and only starts counting again for a new sensor.
+- The Error Log screen now shows when the last new reading came in, when Wee Glo last checked for readings and whether that worked, and when and why Wee Glo last restarted. One photo of it helps us see where readings got stuck.
+
 Wee Glo 2026121801
 - Sensor day on screen: "Sensor: day 3 of 7" under the time, in amber on the last day (CareLink).
 - Sensor running out: when there are 6 hours of sensor left, Wee Glo says "Warning, six hours of sensor left" once, at the alarm volume, and shows "Sensor: 6 hours left" in amber until the sensor is changed. Choose a woman's or a man's voice, or switch it off, under Alarms & sounds. CareLink only for now.
