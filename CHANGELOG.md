@@ -2,6 +2,11 @@
 
 ## Revisions
 
+### 19 December 2026 (Wee Glo 2026121803: alarms off, display only)
+
+* New setting `alarms_on` (NVS, on by default): one switch at the top of Alarms & sounds. Off silences every alarm and warning sound in `handleAlarmsInfoLine` (low, high, no readings, LOOP error), the 6-hour sensor voice warning, the start-up chime and the test alarm at start-up; the vibration motor only runs with sounds, so it stops too. The settings below it are kept and shown greyed out. Colours, the bottom bar and the side lights still show; the bar says "Alarms off" in place of "Snooze", and in range Wee Glo shows "Alarms off" in amber at the bottom left. The "Play test" buttons still play when asked.
+
+
 ### 19 December 2026 (Wee Glo 2026121802: steady sensor day, more on the Error Log)
 
 * Sensor day fix: on 19 Dec 2026, while CareLink's data was stuck, the line under the time jumped from "day 2 of 7" to "day 8 of 15". The time left now goes through `carelink::trackSensor()`: on one sensor it only goes down (an hour's slack), so a jump up is taken only for a new sensor, after a warm-up or the old sensor ending, or once the higher value has held for 3 hours. The sensor length (7 or 15 days) is set once per sensor from its first value (`careLinkSensorDays()`). The 6-hour warning uses the same steady value. Unit tests added.

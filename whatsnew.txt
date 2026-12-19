@@ -1,3 +1,6 @@
+Wee Glo 2026121803
+- New: one switch to turn off all alarms and sounds, for families who only want Wee Glo as a display. It's at the top of Alarms & sounds in settings, and it's on unless you turn it off. When it's off, Wee Glo shows "Alarms off" at the bottom of the screen, and the colours and lights still show.
+
 Wee Glo 2026121802
 - Fixed: the sensor day could jump (for example to "day 8 of 15") while CareLink's data was stuck. Wee Glo now keeps the right day, and only starts counting again for a new sensor.
 - The Error Log screen now shows when the last new reading came in, when Wee Glo last checked for readings and whether that worked, and when and why Wee Glo last restarted. One photo of it helps us see where readings got stuck.

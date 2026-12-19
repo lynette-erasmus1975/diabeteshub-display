@@ -104,7 +104,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026121802");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026121803");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -710,7 +710,7 @@ void dhSensorWarningCheck() {
   }
   if (left == 0 || dhSensorWarned == 1) return;   // ended, or already said for this sensor
   dhSensorWarnedStore(1);                         // stored first, so it is said once only
-  if (!cfg.sensor_warn) return;                   // switched off: the screen line still shows
+  if (!cfg.sensor_warn || !cfg.alarms_on) return;  // switched off, or all alarms off: the screen line still shows
   Serial.printf("[Wee Glo] sensor warning, %d min left\r\n", left);
   dhSaySensorWarning();
 }
@@ -1631,7 +1631,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
   
   Serial.print("Alarm time difference = "); Serial.print(alarmDifSec); Serial.println(" sec");
   Serial.print("Snooze time remaining = "); Serial.print(snoozeRemaining); Serial.print(" sec, Snooze until "); Serial.println(snoozeUntil);
-  char tmpStr[10];
+  char tmpStr[16];
   // Bottom info row: anchor to the screen bottom (BL/bottom-left). M5GFX places
   // free-font text lower than the old TFT_eSPI (it reserves the full-font ascent+
   // descender), so TL_DATUM at y=220 pushed the baseline past the 240 px edge onto
@@ -1642,7 +1642,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
     if(dispPage<maxPage)
       drawIcon(icon_xpos[1], icon_ypos[1], (uint8_t*)clock_icon16x16, TFT_RED);
   } else {
-    strcpy(tmpStr, "Snooze");
+    strcpy(tmpStr, cfg.alarms_on ? "Snooze" : "Alarms off");   // Wee Glo: the bar says so when alarms are off
     if(dispPage<maxPage)
       M5.Lcd.fillRect(icon_xpos[1], icon_ypos[1], 16, 16, BLACK);
   }
@@ -1665,7 +1665,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
     M5.Lcd.setTextColor(TFT_BLACK, TFT_RED);
     int stw=M5.Lcd.textWidth(tmpStr);
     M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-    if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+    if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
         sndAlarm();
         lastAlarmTime = mktime(&timeinfo);
     }
@@ -1688,7 +1688,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
       M5.Lcd.setTextColor(TFT_BLACK, TFT_YELLOW);
       int stw=M5.Lcd.textWidth(tmpStr);
       M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-      if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+      if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
         sndWarning();
         lastAlarmTime = mktime(&timeinfo);
       }
@@ -1711,7 +1711,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
         M5.Lcd.setTextColor(TFT_BLACK, TFT_RED);
         int stw=M5.Lcd.textWidth(tmpStr);
         M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-        if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+        if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
           sndAlarm();
           lastAlarmTime = mktime(&timeinfo);
         }
@@ -1734,7 +1734,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
           M5.Lcd.setTextColor(TFT_BLACK, TFT_YELLOW);
           int stw=M5.Lcd.textWidth(tmpStr);
           M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-          if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+          if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
             sndWarning();
             lastAlarmTime = mktime(&timeinfo);
           }
@@ -1760,7 +1760,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
             // Wee Glo: no "no readings" beeps until a first reading has arrived. Straight after the Wi-Fi is added,
             // CareLink isn't set up yet, so there are no readings by design, and the beeps sounded like a loud,
             // distorted second start-up sound. The yellow bar still shows.
-            if( (ns->sensTime > 0) && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+            if( cfg.alarms_on && (ns->sensTime > 0) && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
               sndWarning();
               lastAlarmTime = mktime(&timeinfo);
             }
@@ -1785,7 +1785,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
               M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
               M5.Lcd.drawString("LOOP", 2, 240);
               M5.Lcd.drawString("ERR", 267, 240);
-              if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+              if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
                 sndAlarm();
                 lastAlarmTime = mktime(&timeinfo);
               }
@@ -1801,6 +1801,12 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
             } else {
               // normal glycemia state
               M5.Lcd.fillRect(0, 220, 320, 20, TFT_BLACK);
+              if(!cfg.alarms_on) {      // Wee Glo: display only, so nobody counts on it to wake them
+                M5.Lcd.setFreeFont(FSSB9);
+                M5.Lcd.setTextColor(0xF4E1, TFT_BLACK);
+                M5.Lcd.drawString("Alarms off", 4, 240);
+                M5.Lcd.setFreeFont(FSSB12);
+              }
               M5.Lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
               if(cfg.LED_strip_mode==3) {
                 pixels.fill(pixels.Color(0, maxint, 0));
@@ -2881,12 +2887,12 @@ void setup() {
     } else {
       // normal startup so decide by M5NS.INI if to play startup sound
       // Wee Glo start-up chime: played with the side lights below, or on its own when they're off
-      bool wgChime = cfg.snd_warning_at_startup && cfg.warning_volume > 0;
+      bool wgChime = cfg.alarms_on && cfg.snd_warning_at_startup && cfg.warning_volume > 0;
       bool wgLights = (cfg.LED_strip_mode != 0 && cfg.LED_strip_count > 0);
       if(wgChime && !wgLights) {
         dhWeeGloChime();
       }
-      if(cfg.snd_alarm_at_startup) {
+      if(cfg.alarms_on && cfg.snd_alarm_at_startup) {
         play_tone(660, 400, cfg.alarm_volume);
         delay(500);
       }
