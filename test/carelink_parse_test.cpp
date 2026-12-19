@@ -192,6 +192,66 @@ static void testWarmUp() {
   CHECK(!isWarmingUp(nullptr));
 }
 
+static int dayOf(const SensorTrack &t) {   // the same sum as the screen line
+  int day = (t.days * 1440 - t.minsLeft) / 1440 + 1;
+  if (day < 1) day = 1;
+  if (day > t.days) day = t.days;
+  return day;
+}
+
+static void testSensorTrack() {
+  SensorTrack t;
+  long now = 0;
+  // day 2 of a 7-day sensor (about 30 hours in)
+  trackSensor(&t, 10080 - 30 * 60, false, false, now);
+  CHECK(t.days == 7 && dayOf(t) == 2);
+  // 19 Dec 2026: CareLink stuck, sends a time left of more than 7 days. Ignored.
+  now += 300;
+  trackSensor(&t, 10500, false, false, now);
+  CHECK(t.days == 7 && dayOf(t) == 2 && t.minsLeft == 10080 - 30 * 60);
+  now += 3600;
+  trackSensor(&t, 10500, false, false, now);
+  CHECK(t.days == 7 && dayOf(t) == 2);
+  // back to normal: taken again
+  now += 300;
+  trackSensor(&t, 10080 - 32 * 60, false, false, now);
+  CHECK(t.minsLeft == 10080 - 32 * 60 && t.jumpSince == -1);
+  // CareLink doesn't say: keep the last value
+  trackSensor(&t, -1, false, false, now);
+  CHECK(t.minsLeft == 10080 - 32 * 60);
+  // small wobble up (under an hour) is fine
+  trackSensor(&t, 10080 - 31 * 60, false, false, now);
+  CHECK(t.minsLeft == 10080 - 31 * 60);
+  // sensor ends, new 7-day sensor warms up, then runs: taken straight away
+  trackSensor(&t, 0, false, true, now);
+  CHECK(t.minsLeft == 0);
+  trackSensor(&t, 10080, true, false, now);
+  trackSensor(&t, 10000, false, false, now);
+  CHECK(t.days == 7 && t.minsLeft == 10000 && dayOf(t) == 1);
+  // a new 15-day sensor after warm-up
+  SensorTrack u;
+  trackSensor(&u, 3000, false, false, 0);
+  trackSensor(&u, 21600, true, false, 100);
+  trackSensor(&u, 21500, false, false, 400);
+  CHECK(u.days == 15 && dayOf(u) == 1);
+  // ... stays 15 days on day 9, when less than 7 days are left
+  trackSensor(&u, 9000, false, false, 800);
+  CHECK(u.days == 15 && dayOf(u) == 9);
+  // sensor changed while Wee Glo missed the warm-up: taken after 3 hours of the new value
+  SensorTrack v;
+  trackSensor(&v, 500, false, false, 0);
+  trackSensor(&v, 9800, false, false, 1000);
+  CHECK(v.minsLeft == 500);
+  trackSensor(&v, 9790, false, false, 1000 + 3 * 3600 - 1);
+  CHECK(v.minsLeft == 500);
+  trackSensor(&v, 9620, false, false, 1000 + 3 * 3600);
+  CHECK(v.minsLeft == 9620 && v.days == 7);
+  // first value after a restart is taken
+  SensorTrack w;
+  trackSensor(&w, 8000, false, false, 0);
+  CHECK(w.minsLeft == 8000 && dayOf(w) == 2);
+}
+
 static void testSensorEnded() {
   // no time left and no current reading: ended
   const char *json = "{\"patientData\":{\"sensorState\":\"NO_ERROR_MESSAGE\",\"sensorDurationHours\":0,\"sensorDurationMinutes\":0,"
@@ -227,6 +287,7 @@ int main() {
   testSensorTimeLeft();
   testWarmUp();
   testSensorEnded();
+  testSensorTrack();
   if (failures) { printf("%d check(s) failed\n", failures); return 1; }
   printf("All CareLink parsing tests passed\n");
   return 0;
