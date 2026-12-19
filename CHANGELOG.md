@@ -2,6 +2,25 @@
 
 ## Revisions
 
+### 19 December 2026 (Wee Glo 2026121803 to 2026121805: alarms off, display only)
+
+* New setting `alarms_on` (NVS, on by default): one switch at the top of Alarms & sounds. Off silences every alarm and warning sound in `handleAlarmsInfoLine` (low, high, no readings, LOOP error), and the test alarm at start-up; the vibration motor only runs with sounds, so it stops too. The alarm settings below it are kept and shown greyed out; the sensor warning rows stay usable. Colours, the bottom bar and the side lights still show; the bar says "Alarms off" in place of "Snooze", and Wee Glo always shows "Alarms off" in amber just under the minutes box (2026121804; in 03 it sat at the bottom left, under the brightness icon). The "Play test" buttons still play when asked. The Wee Glo start-up jingle, the unicorn sparkle and the 6-hour sensor voice warning (its own switch) still play (2026121805).
+
+
+### 19 December 2026 (Wee Glo 2026121802: steady sensor day, more on the Error Log)
+
+* Sensor day fix: on 19 Dec 2026, while CareLink's data was stuck, the line under the time jumped from "day 2 of 7" to "day 8 of 15". The time left now goes through `carelink::trackSensor()`: on one sensor it only goes down (an hour's slack), so a jump up is taken only for a new sensor, after a warm-up or the old sensor ending, or once the higher value has held for 3 hours. The sensor length (7 or 15 days) is set once per sensor from its first value (`careLinkSensorDays()`). The 6-hour warning uses the same steady value. Unit tests added.
+* Error Log screen: three new lines in yellow, "Last new reading" (time of the newest reading the data source had), "CareLink checked" (time of the last data check, OK or the error code; Nightscout, Dexcom or Libre for other sources) and "Restarted" (time and reason: power, low power, crash, Wi-Fi lost, update, settings, errors, planned). The reason is kept in `RTC_NOINIT` memory with a marker by the new `wgRestart()` (`WeeGloRestart.cpp`), used in place of `ESP.restart()`. To make room, the screen shows the 2 newest error rows (newest first) instead of 6 oldest.
+
+
+### 18 December 2026 (Wee Glo 2026121801: sensor running out, warm-up screen)
+
+* CareLink: `sensorDurationHours` / `sensorDurationMinutes` are now kept from each reply (also when there is no current reading). `carelink::sensorMinutesLeft()` reads the minutes either as minutes past the hour (under 60) or as the whole time left, and ignores impossible values. Unit tests added for 7, 6 and 5.5 hours left, missing values and warm-up.
+* When 6 hours or less are left, Wee Glo says "Warning. Six hours of sensor left." once per sensor, at the alarm volume, day or night (16 kHz 8-bit clips in `WeeGloVoice.h`, woman or man). Whether it has spoken is kept in its own NVS namespace (`wgsensor`), so a restart doesn't repeat it; it resets when a new sensor reports more than 6 hours.
+* The line under the time shows "Sensor: day N of 7" (15 if more than 7 days are left) in pale blue, amber on the last day; "Sensor: N hours left" in amber from 6 hours down (minutes in the last hour); and "Sensor warming up" in light blue (#93C5FD) during warm-up. While warming up, the old number, arrow and change are not drawn; "Warming up" and "No reading yet" in light blue take their place, clear of the minutes box and graph.
+* Sensor ended: `carelink::isSensorEnded()` is true when there is no current reading, the sensor is not warming up, and CareLink reports no time left or the `CHANGE_SENSOR` state. The line under the time then says "Sensor ended", and "Sensor ended" / "Change the sensor" in amber take the place of the old number, arrow and change. If CareLink doesn't say the sensor has ended, the screen stays as before. Unit tests added.
+* New settings under Alarms & sounds: `sensor_warn` (on by default), `warn_voice` (0 = woman, 1 = man), and a Play test button (`/sensorwarntest`).
+
 
 ### 11 October 2026 (Medtronic CareLink data source)
 

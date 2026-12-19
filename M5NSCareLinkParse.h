@@ -147,7 +147,74 @@ struct Reading {
   int history[10] = {0};   // [0] = current, [k] = reading about k*5 minutes earlier, 0 = gap
   char sensorState[32] = "";
   int timeShiftHours = 0;  // time-zone correction applied (for the log)
+  int sensorMinsLeft = -1; // Wee Glo: time left on the current sensor in minutes, -1 = not known
 };
+
+// Wee Glo: time left on the sensor, from sensorDurationHours and sensorDurationMinutes.
+// sensorDurationMinutes is read as the minutes past the hour when it is under 60, and as
+// the whole time left in minutes when it is 60 or more, so either reading gives the right
+// answer. Returns -1 when CareLink doesn't say, or the value can't be a real sensor.
+inline int sensorMinutesLeft(JsonObjectConst pd) {
+  if (pd.isNull()) return -1;
+  JsonVariantConst vh = pd["sensorDurationHours"];
+  JsonVariantConst vm = pd["sensorDurationMinutes"];
+  if (vh.isNull() && vm.isNull()) return -1;
+  long h = vh.isNull() ? -1 : vh.as<long>();
+  long m = vm.isNull() ? -1 : vm.as<long>();
+  long total;
+  if (m >= 60) total = m;                       // whole time left in minutes
+  else if (h >= 0) total = h * 60 + (m > 0 ? m : 0);
+  else return -1;
+  if (total < 0 || total > 16L * 24 * 60) return -1; // longer than any sensor lasts: not a real value
+  return (int)total;
+}
+
+// Wee Glo: true while a new sensor is warming up.
+inline bool isWarmingUp(const char *sensorState) {
+  return sensorState != nullptr && strcmp(sensorState, "WARM_UP") == 0;
+}
+
+// Wee Glo: true when the sensor has ended and there is no current reading, so the last
+// number on screen would be old. Needs CareLink to say so: no time left on the sensor, or
+// the "change sensor" state. Never while warming up, and never while readings still come in.
+inline bool isSensorEnded(const char *sensorState, int sensorMinsLeft, bool haveReading) {
+  if (haveReading) return false;
+  if (isWarmingUp(sensorState)) return false;
+  if (sensorMinsLeft == 0) return true;
+  return sensorState != nullptr && strcmp(sensorState, "CHANGE_SENSOR") == 0;
+}
+
+// Wee Glo: keeps the sensor time left steady. While its data was stuck on 19 Dec 2026, CareLink
+// sent a time left that turned "Sensor: day 2 of 7" into "day 8 of 15". On one sensor the time
+// left only goes down, so a jump up is taken only for a new sensor: after a warm-up or the old
+// sensor ending, or once the higher value has held for 3 hours (a sensor changed unseen).
+// The sensor length (7 or 15 days) is set once per sensor, from its first value.
+struct SensorTrack {
+  int minsLeft = -1;          // the time left Wee Glo uses, -1 = not known
+  int days = 7;               // sensor length, set once per sensor
+  bool newSensor = false;     // a warm-up or an ended sensor was seen since
+  long jumpSince = -1;        // when a jump up was first seen (seconds), -1 = none
+};
+
+inline void sensorTrackAccept(SensorTrack *t, int raw) {
+  t->minsLeft = raw;
+  t->days = raw > 7 * 1440 ? 15 : 7;
+  t->newSensor = false;
+  t->jumpSince = -1;
+}
+
+inline void trackSensor(SensorTrack *t, int raw, bool warmingUp, bool ended, long nowSecs) {
+  if (warmingUp || ended) t->newSensor = true;
+  if (raw < 0) return;                                  // CareLink didn't say: keep what we had
+  if (t->minsLeft < 0 || t->newSensor) { sensorTrackAccept(t, raw); return; }
+  if (raw <= t->minsLeft + 60) {                        // going down, as it should (an hour's slack)
+    t->minsLeft = raw;
+    t->jumpSince = -1;
+    return;
+  }
+  if (t->jumpSince < 0) t->jumpSince = nowSecs;         // a jump up: wait and see
+  if (nowSecs - t->jumpSince >= 3 * 3600) sensorTrackAccept(t, raw);
+}
 
 // Time of one sensor glucose entry: "timestamp" (v13 endpoint) or "datetime" (older).
 inline time_t sgTime(JsonObjectConst sg, bool *hadZone) {
@@ -163,6 +230,7 @@ inline int parsePatientData(JsonObjectConst pd, Reading *r) {
   if (pd.isNull()) return 1004;
 
   strncpy(r->sensorState, pd["sensorState"] | "", sizeof(r->sensorState) - 1);
+  r->sensorMinsLeft = sensorMinutesLeft(pd);
 
   // Time-zone correction (same rule as xDrip): pump-local times can arrive labelled as
   // UTC. lastConduitUpdateServerDateTime is the server's own epoch-ms clock, so the

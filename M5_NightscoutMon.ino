@@ -91,6 +91,8 @@ Adafruit_NeoPixel pixels(10, 15, NEO_GRB + NEO_KHZ800);
 #include "WeeGloImprov.h"
 #include "WeeGloBoot.h"
 #include "WeeGloUnicorn.h"
+#include "WeeGloVoice.h"  // Wee Glo: the spoken "six hours of sensor left" warning
+#include "WeeGloRestart.h"  // Wee Glo: why it last restarted, for the Error Log
 
 #include <Wire.h>     //The DHT12 uses I2C comunication.
 #include "DHT12.h"
@@ -102,7 +104,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026112204");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026121805");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -662,6 +664,63 @@ void sndWarning() {
   }
 }
 
+// ---- Wee Glo: sensor running out ------------------------------------------------------
+// CareLink sends the time left on the sensor with every reply. When 6 hours or less are left,
+// Wee Glo says "Warning. Six hours of sensor left." once, at the alarm volume, day or night,
+// in the voice chosen on the settings page. "Sensor: N hours left" then stays on screen in
+// amber until the sensor is changed. Whether it has spoken is kept on the device, so a
+// restart doesn't say it again for the same sensor.
+#define DH_SENSOR_WARN_MINS 360
+static int dhSensorWarned = -1;   // -1 = not read yet, 0 = not said for this sensor, 1 = said
+
+void dhSaySensorWarning() {
+  const int8_t *clip = cfg.warn_voice == 1 ? wgVoiceMan : wgVoiceWoman;
+  size_t len = cfg.warn_voice == 1 ? wgVoiceManLen : wgVoiceWomanLen;
+  int vol = cfg.dev_mode ? 1 : cfg.alarm_volume;
+#if defined(DEVICE_JC3248W535) || defined(DEVICE_WS_TOUCH_LCD_35)
+  // These screens can only play tones: three soft notes in place of the voice.
+  (void)clip; (void)len;
+  for (int i = 0; i < 3; i++) { play_tone(880, 200, vol); delay(150); }
+#else
+  M5.Speaker.setVolume(map(vol, 0, 100, 0, 255));
+  M5.Speaker.playRaw(clip, len, 16000, false, 1, -1, true);
+  delay(20);
+  while (M5.Speaker.isPlaying()) delay(5);
+#endif
+}
+
+static void dhSensorWarnedStore(int v) {
+  dhSensorWarned = v;
+  Preferences p;
+  if (p.begin("wgsensor", false)) { p.putInt("warned", v); p.end(); }
+}
+
+void dhSensorWarningCheck() {
+  if (cfg.data_source != 3) return;               // CareLink only for now
+  int left = careLinkSensorMinutesLeft();
+  if (left < 0) return;                           // CareLink didn't say
+  if (dhSensorWarned < 0) {
+    Preferences p;
+    dhSensorWarned = 0;
+    if (p.begin("wgsensor", true)) { dhSensorWarned = p.getInt("warned", 0); p.end(); }
+  }
+  if (left > DH_SENSOR_WARN_MINS) {               // a new sensor: ready to warn again
+    if (dhSensorWarned != 0) dhSensorWarnedStore(0);
+    return;
+  }
+  if (left == 0 || dhSensorWarned == 1) return;   // ended, or already said for this sensor
+  dhSensorWarnedStore(1);                         // stored first, so it is said once only
+  if (!cfg.sensor_warn) return;                   // switched off: the screen line still shows (kept with alarms off)
+  Serial.printf("[Wee Glo] sensor warning, %d min left\r\n", left);
+  dhSaySensorWarning();
+}
+
+// The "Hear it now" button on the settings page.
+void handleSensorWarnTest() {
+  w3srv.send(204, "text/plain", "");
+  dhSaySensorWarning();
+}
+
 void drawIcon(int16_t x, int16_t y, const uint8_t *bitmap, uint16_t color) {
   int16_t w = 16;
   int16_t h = 16; 
@@ -1095,7 +1154,11 @@ void drawMiniGraph(struct NSinfo *ns){
 }
 
 // Dispatches to the active glucose data source, selected by cfg.data_source.
-int readDataSource() {
+// Wee Glo: when the data was last checked and how it went, for the Error Log screen.
+time_t wgLastCheck = 0;
+int wgLastCheckErr = 0;
+
+static int readDataSourceNow() {
   switch(cfg.data_source) {
     case 1:
       return readDexcom(&cfg, &ns);
@@ -1106,6 +1169,45 @@ int readDataSource() {
     default:
       return readNightscout(cfg.url, cfg.token, &ns);
   }
+}
+
+int readDataSource() {
+  int err = readDataSourceNow();
+  wgLastCheck = time(nullptr);
+  wgLastCheckErr = err;
+  return err;
+}
+
+// Wee Glo: three lines on the Error Log screen, in yellow, so one photo shows where data got stuck:
+//   Last new reading: 04:35     (the time of the newest reading the data source had)
+//   CareLink checked: 05:04 OK  (when Wee Glo last asked, and the error code if it failed)
+//   Restarted 04:52: power      (when Wee Glo last started, and why)
+void wgDrawCheckLines(int y) {
+  char line[48];
+  char hm[8];
+  struct tm t;
+  M5.Lcd.setTextColor(TFT_YELLOW, TFT_BLACK);
+  strcpy(hm, "--:--");
+  if (ns.sensTime > 0) { localtime_r(&ns.sensTime, &t); strftime(hm, sizeof(hm), "%H:%M", &t); }
+  snprintf(line, sizeof(line), "Last new reading: %s", hm);
+  M5.Lcd.drawString(line, 0, y);
+  const char *src = cfg.data_source == 3 ? "CareLink" : cfg.data_source == 2 ? "Libre" :
+                    cfg.data_source == 1 ? "Dexcom" : "Nightscout";
+  if (wgLastCheck > 0) {
+    localtime_r(&wgLastCheck, &t);
+    strftime(hm, sizeof(hm), "%H:%M", &t);
+    if (wgLastCheckErr == 0) snprintf(line, sizeof(line), "%s checked: %s OK", src, hm);
+    else snprintf(line, sizeof(line), "%s checked: %s %d", src, hm, wgLastCheckErr);
+  } else {
+    snprintf(line, sizeof(line), "%s checked: not yet", src);
+  }
+  M5.Lcd.drawString(line, 0, y + 18);
+  time_t started = time(nullptr) - (time_t)(millis() / 1000);
+  strcpy(hm, "--:--");
+  if (time(nullptr) > 1700000000) { localtime_r(&started, &t); strftime(hm, sizeof(hm), "%H:%M", &t); }
+  snprintf(line, sizeof(line), "Restarted %s: %s", hm, wgRestartReason());
+  M5.Lcd.drawString(line, 0, y + 36);
+  M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
 }
 
 int readNightscout(char *url, char *token, struct NSinfo *ns) {
@@ -1473,7 +1575,7 @@ int readNightscout(char *url, char *token, struct NSinfo *ns) {
     http.end();
   } else {
     // WiFi not connected
-    ESP.restart();
+    wgRestart(WG_WHY_WIFI);
   }
 
   M5.Lcd.fillRect(icon_xpos[0], icon_ypos[0], 16, 16, BLACK);
@@ -1529,7 +1631,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
   
   Serial.print("Alarm time difference = "); Serial.print(alarmDifSec); Serial.println(" sec");
   Serial.print("Snooze time remaining = "); Serial.print(snoozeRemaining); Serial.print(" sec, Snooze until "); Serial.println(snoozeUntil);
-  char tmpStr[10];
+  char tmpStr[16];
   // Bottom info row: anchor to the screen bottom (BL/bottom-left). M5GFX places
   // free-font text lower than the old TFT_eSPI (it reserves the full-font ascent+
   // descender), so TL_DATUM at y=220 pushed the baseline past the 240 px edge onto
@@ -1540,7 +1642,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
     if(dispPage<maxPage)
       drawIcon(icon_xpos[1], icon_ypos[1], (uint8_t*)clock_icon16x16, TFT_RED);
   } else {
-    strcpy(tmpStr, "Snooze");
+    strcpy(tmpStr, cfg.alarms_on ? "Snooze" : "Alarms off");   // Wee Glo: the bar says so when alarms are off
     if(dispPage<maxPage)
       M5.Lcd.fillRect(icon_xpos[1], icon_ypos[1], 16, 16, BLACK);
   }
@@ -1563,7 +1665,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
     M5.Lcd.setTextColor(TFT_BLACK, TFT_RED);
     int stw=M5.Lcd.textWidth(tmpStr);
     M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-    if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+    if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
         sndAlarm();
         lastAlarmTime = mktime(&timeinfo);
     }
@@ -1586,7 +1688,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
       M5.Lcd.setTextColor(TFT_BLACK, TFT_YELLOW);
       int stw=M5.Lcd.textWidth(tmpStr);
       M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-      if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+      if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
         sndWarning();
         lastAlarmTime = mktime(&timeinfo);
       }
@@ -1609,7 +1711,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
         M5.Lcd.setTextColor(TFT_BLACK, TFT_RED);
         int stw=M5.Lcd.textWidth(tmpStr);
         M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-        if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+        if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
           sndAlarm();
           lastAlarmTime = mktime(&timeinfo);
         }
@@ -1632,7 +1734,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
           M5.Lcd.setTextColor(TFT_BLACK, TFT_YELLOW);
           int stw=M5.Lcd.textWidth(tmpStr);
           M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
-          if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+          if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
             sndWarning();
             lastAlarmTime = mktime(&timeinfo);
           }
@@ -1658,7 +1760,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
             // Wee Glo: no "no readings" beeps until a first reading has arrived. Straight after the Wi-Fi is added,
             // CareLink isn't set up yet, so there are no readings by design, and the beeps sounded like a loud,
             // distorted second start-up sound. The yellow bar still shows.
-            if( (ns->sensTime > 0) && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+            if( cfg.alarms_on && (ns->sensTime > 0) && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
               sndWarning();
               lastAlarmTime = mktime(&timeinfo);
             }
@@ -1683,7 +1785,7 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
               M5.Lcd.drawString(tmpStr, 159-stw/2, 240);
               M5.Lcd.drawString("LOOP", 2, 240);
               M5.Lcd.drawString("ERR", 267, 240);
-              if( (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
+              if( cfg.alarms_on && (alarmDifSec>cfg.alarm_repeat*60) && (snoozeRemaining<=0) ) {
                 sndAlarm();
                 lastAlarmTime = mktime(&timeinfo);
               }
@@ -1931,8 +2033,49 @@ void draw_page() {
           drawIcon(icon_xpos[0], icon_ypos[0], (uint8_t*)warning_icon16x16, TFT_LIGHTGREY);
       }
               
-      M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
-      M5.Lcd.drawString(cfg.userName, 0, 24);
+      // Wee Glo: the line under the time shows the sensor (CareLink only):
+      //   "Sensor: day 3 of 7" in pale blue, "Sensor: day 7 of 7" in amber on the last day,
+      //   "Sensor: 6 hours left" in amber from 6 hours down, "Sensor warming up" in light blue.
+      // Otherwise the name, as before. CareLink sends the time left, not the start, so the day is
+      // worked out from the sensor length (7 or 15 days), which is set once per sensor.
+      bool dhWarmingUp = (cfg.data_source == 3) && careLinkWarmingUp();
+      bool dhEnded = (cfg.data_source == 3) && !dhWarmingUp && careLinkSensorEnded();
+      bool dhNoNumber = dhWarmingUp || dhEnded;  // the last reading is old, so it isn't shown
+      int dhSensorLeft = (cfg.data_source == 3) ? careLinkSensorMinutesLeft() : -1;
+      if (dhWarmingUp || dhEnded || dhSensorLeft > 0) {
+        char dhLine[32];
+        uint16_t dhCol;
+        if (dhWarmingUp) {
+          strcpy(dhLine, "Sensor warming up");
+          dhCol = 0x963F;                        // light blue #93C5FD
+        } else if (dhEnded) {
+          strcpy(dhLine, "Sensor ended");
+          dhCol = 0xF4E1;                        // amber
+        } else if (dhSensorLeft <= DH_SENSOR_WARN_MINS) {
+          if (dhSensorLeft >= 60) {
+            int h = (dhSensorLeft + 30) / 60;    // to the nearest hour
+            snprintf(dhLine, sizeof(dhLine), "Sensor: %d hour%s left", h, h == 1 ? "" : "s");
+          } else {
+            snprintf(dhLine, sizeof(dhLine), "Sensor: %d min left", dhSensorLeft);
+          }
+          dhCol = 0xF4E1;                        // amber
+        } else {
+          int days = careLinkSensorDays();       // 7 or 15, set once per sensor
+          int day = (days * 1440 - dhSensorLeft) / 1440 + 1;
+          if (day < 1) day = 1;
+          if (day > days) day = days;
+          snprintf(dhLine, sizeof(dhLine), "Sensor: day %d of %d", day, days);
+          dhCol = (day == days) ? 0xF4E1 : 0xD73F; // amber on the last day, else pale blue like the time
+        }
+        M5.Lcd.fillRect(0, 24, 199, 24, TFT_BLACK);
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.setTextColor(dhCol, TFT_BLACK);
+        M5.Lcd.drawString(dhLine, 0, 27);
+        M5.Lcd.setFreeFont(FSSB12);
+      } else {
+        M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
+        M5.Lcd.drawString(cfg.userName, 0, 24);
+      }
       
       if(cfg.show_COB_IOB) {
         M5.Lcd.setFreeFont(FSSB12);
@@ -2018,6 +2161,16 @@ void draw_page() {
       } else {
         M5.Lcd.drawNumber(sensorDifMin, 260, 32);
       }
+      // Wee Glo: with all alarms off, "Alarms off" in amber just under the minutes box, so nobody
+      // counts on Wee Glo to wake them. The strip is cleared first, so it goes when alarms are on again.
+      M5.Lcd.fillRect(200, 91, 120, 18, TFT_BLACK);   // stops above the graph (its dots reach up to y=110)
+      if(!cfg.alarms_on) {
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.setTextColor(0xF4E1, TFT_BLACK);
+        M5.Lcd.drawString("Alarms off", 260, 99);
+        M5.Lcd.setFreeFont(FSSB24);
+        M5.Lcd.setTextColor(TFT_BLACK, tdColor);
+      }
       M5.Lcd.setTextSize(1);
       M5.Lcd.setFreeFont(FSSB12);
       M5.Lcd.setTextDatum(MC_DATUM);
@@ -2052,17 +2205,17 @@ void draw_page() {
       // Serial.print(", smaller_font = "); Serial.println(smaller_font);
       if( smaller_font ) {
         M5.Lcd.setFreeFont(FSSB18);
-        M5.Lcd.drawString(sensSgvStr, 0, 130);
+        if (!dhNoNumber) M5.Lcd.drawString(sensSgvStr, 0, 130);  // Wee Glo: no old number while warming up or after the sensor ends
       } else {
         M5.Lcd.setFreeFont(FSSB24);
-        M5.Lcd.drawString(sensSgvStr, 0, 120);
+        if (!dhNoNumber) M5.Lcd.drawString(sensSgvStr, 0, 120);
       }
       int tw=M5.Lcd.textWidth(sensSgvStr);
       // int th=M5.Lcd.fontHeight(GFXFF);
       // Serial.print("textWidth="); Serial.println(tw);
       // Serial.print("textHeight="); Serial.println(th);
     
-      if(ns.arrowAngle!=180)
+      if(ns.arrowAngle!=180 && !dhNoNumber)
         drawArrow(0+tw+25, 120+40, 10, ns.arrowAngle+85, 40, 40, glColor);
     
       /*
@@ -2078,6 +2231,33 @@ void draw_page() {
       */
 
       drawMiniGraph(&ns);
+      // Wee Glo: while a new sensor warms up, the last reading is old, so it isn't shown as if
+      // it were current. "Warming up" and "No reading yet" take the place of the number, arrow
+      // and change, in light blue, clear of the minutes box and the graph.
+      if (dhWarmingUp) {
+        M5.Lcd.fillRect(0, 48, 199, 50, TFT_BLACK);   // the change (+0.2)
+        M5.Lcd.setTextSize(1);
+        M5.Lcd.setTextDatum(TL_DATUM);
+        M5.Lcd.setTextColor(0x963F, TFT_BLACK);        // light blue #93C5FD
+        M5.Lcd.setFreeFont(FSSB18);
+        M5.Lcd.drawString("Warming up", 0, 128);
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.drawString("No reading yet", 2, 172);
+        M5.Lcd.setFreeFont(FSSB12);
+      }
+      // Wee Glo: after the sensor ends, the old number isn't shown as if it were current.
+      // "Sensor ended" and "Change the sensor" take its place, in amber.
+      if (dhEnded) {
+        M5.Lcd.fillRect(0, 48, 199, 50, TFT_BLACK);   // the change (+0.2)
+        M5.Lcd.setTextSize(1);
+        M5.Lcd.setTextDatum(TL_DATUM);
+        M5.Lcd.setTextColor(0xF4E1, TFT_BLACK);        // amber
+        M5.Lcd.setFreeFont(FSSB18);
+        M5.Lcd.drawString("Sensor ended", 0, 128);
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.drawString("Change the sensor", 2, 172);
+        M5.Lcd.setFreeFont(FSSB12);
+      }
       handleAlarmsInfoLine(&ns);
       drawLogWarningIcon();
     }
@@ -2446,16 +2626,17 @@ void draw_page() {
       if(err_log_ptr==0) {
         M5.Lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
         M5.Lcd.drawString("no errors in log", 0, 20);
+        wgDrawCheckLines(20+3*18);
       } else {
         // Each entry: timestamp at x=0, message starting at x=132 and word-wrapping
         // onto full-width continuation lines so nothing is clipped at the screen edge.
         int lineH = 18;
         int rightEdge = M5.Lcd.width() - 2;
         int y = 20;
-        int lineBudget = 6; // message rows available before the "Total errors" line at row 6
+        int lineBudget = 2; // Wee Glo: 2 rows of errors (the newest), then the check lines and "Total errors"
         int linesUsed = 0;
         char msg[96];
-        for(int i=0; i<err_log_ptr && linesUsed<lineBudget; i++) {
+        for(int i=err_log_ptr-1; i>=0 && linesUsed<lineBudget; i--) {   // Wee Glo: newest first
           M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
           sprintf(tmpStr, "%02d.%02d.%02d:%02d", err_log[i].err_time.tm_mday, err_log[i].err_time.tm_mon+1, err_log[i].err_time.tm_hour, err_log[i].err_time.tm_min);
           M5.Lcd.drawString(tmpStr, 0, y);
@@ -2470,6 +2651,8 @@ void draw_page() {
           y += used*lineH;
           linesUsed += used;
         }
+        M5.Lcd.setFreeFont(FM9);
+        wgDrawCheckLines(20+3*18);
         M5.Lcd.setFreeFont(FMB9);
         M5.Lcd.setTextColor(TFT_WHITE, TFT_BLACK);
         sprintf(tmpStr, "Total errors %d", err_log_count);
@@ -2564,6 +2747,7 @@ void draw_page() {
 
 // the setup routine runs once when M5Stack starts up
 void setup() {
+    wgRestartInit();  // Wee Glo: why the last restart happened, read before anything else
     // initialize the M5Stack object (M5Unified auto-detects Basic/Fire/Core2/CoreS3)
     auto M5cfg = M5.config();
     M5cfg.clear_display = true;
@@ -2707,12 +2891,12 @@ void setup() {
     } else {
       // normal startup so decide by M5NS.INI if to play startup sound
       // Wee Glo start-up chime: played with the side lights below, or on its own when they're off
-      bool wgChime = cfg.snd_warning_at_startup && cfg.warning_volume > 0;
+      bool wgChime = cfg.snd_warning_at_startup && cfg.warning_volume > 0;   // Wee Glo: the jingle plays even with alarms off
       bool wgLights = (cfg.LED_strip_mode != 0 && cfg.LED_strip_count > 0);
       if(wgChime && !wgLights) {
         dhWeeGloChime();
       }
-      if(cfg.snd_alarm_at_startup) {
+      if(cfg.alarms_on && cfg.snd_alarm_at_startup) {
         play_tone(660, 400, cfg.alarm_volume);
         delay(500);
       }
@@ -2794,6 +2978,7 @@ void setup() {
       w3srv.on("/carelink", handleCareLink);
       w3srv.on("/lighttest", handleLightTest);
       w3srv.on("/soundtest", handleSoundTest);
+      w3srv.on("/sensorwarntest", handleSensorWarnTest);
       w3srv.on("/inline", []() {
         w3srv.send(200, "text/plain", "this is inline and works as well");
       });
@@ -2844,6 +3029,7 @@ void loop() {
       if((sensorDifSec>305) && (rcnt>3)) {
         rcnt = 0;
         readDataSource();
+        dhSensorWarningCheck();  // Wee Glo: "six hours of sensor left", once per sensor
         if(rcnt==4) {
           M5.Lcd.fillScreen(BLACK);
           M5.Lcd.setTextColor(WHITE);
@@ -2876,7 +3062,7 @@ void loop() {
         preferences.putBool("SoftReset", true);
         preferences.putLong64("SnoozeUntil", snoozeUntil);
         preferences.end();
-        ESP.restart();
+        wgRestart(WG_WHY_ERRORS);
       }
       char lastResetTime[10];
       strcpy(lastResetTime, "Unknown");
@@ -2890,7 +3076,7 @@ void loop() {
           preferences.putBool("SoftReset", true);
           preferences.putLong64("SnoozeUntil", snoozeUntil);
           preferences.end();
-          ESP.restart();
+          wgRestart(WG_WHY_PLANNED);
         }
       }
       if((dispPage==0) && cfg.show_current_time) {

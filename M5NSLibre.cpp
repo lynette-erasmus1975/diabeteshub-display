@@ -13,6 +13,7 @@
 #define ARDUINOJSON_USE_LONG_LONG 1
 #include <ArduinoJson.h>
 #include "M5NSLibre.h"
+#include "WeeGloRestart.h"
 #include "M5NSDexcom.h" // reuses directionToArrowAngle()
 #include "externs.h"
 
@@ -243,7 +244,7 @@ static int fetchPatientId(WiFiClientSecure &client, int serverIdx) {
 
 int readLibre(tConfig *cfg, struct NSinfo *ns) {
   if (WiFiMultiple.run() != WL_CONNECTED) {
-    ESP.restart();
+    wgRestart(WG_WHY_WIFI);
   }
 
   if (libreCredentialError) {

@@ -18,6 +18,7 @@
 #include "M5NSDexcom.h"
 #include "M5NSLibre.h"
 #include "M5NSCareLink.h"
+#include "WeeGloRestart.h"
 #include "externs.h"
 
 // OTA firmware is served straight from this repo (raw.githubusercontent.com, master
@@ -127,7 +128,7 @@ static void pageHeadOpen(String& m, const char* extraMeta) {
   m += ".row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--border)}.row>span:first-child{color:var(--muted);margin-right:8px}\r\n";
   m += "select,input[type=text],input[type=password],textarea{font-size:16px;padding:6px;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:8px}\r\n";
   m += ".y{color:#B45309}.r{color:var(--red)}.t{color:var(--green)}.warn{color:var(--red)}.note{color:var(--muted);font-size:13px;margin-top:2px;flex-basis:100%}\r\n";
-  m += ".sw{display:inline-block;min-width:44px;text-align:center;padding:6px 10px;border-radius:12px;background:#94A3B8;color:#fff !important;font-size:13px;font-weight:700}.sw.on{background:var(--green)}\r\n";
+  m += ".sw{display:inline-block;min-width:44px;text-align:center;padding:6px 10px;border-radius:12px;background:#94A3B8;color:#fff !important;font-size:13px;font-weight:700}.sw.on{background:var(--green)}.dim{opacity:.45;pointer-events:none}.mst{font-weight:700;color:var(--text) !important}\r\n";
   m += ".seg{display:inline-flex;border-radius:8px;overflow:hidden;border:1px solid var(--border)}.seg a{padding:6px 10px;background:var(--soft);color:var(--text) !important;font-size:13px}.seg a.act{background:var(--green);color:#fff !important;font-weight:700}\r\n";
   // Wee Glo: waiting pop-ups and status cards in the DiabetesHub look (navy header, rounded card), quick saves on the button
   m += "#wgw{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:9;padding:16px}.bx{background:var(--card);border-radius:20px;max-width:400px;width:100%;overflow:hidden;box-shadow:0 20px 60px rgba(29,78,216,.2);text-align:left;border:1px solid var(--border)}.bx .hd{background:#1E3A8A;color:#fff;padding:18px 22px}.bx .ey{font-size:12px;opacity:.75;text-transform:uppercase;letter-spacing:.12em;margin-bottom:4px}.bx .tt{font-size:20px;font-weight:700;line-height:1.3}.bx .bd{padding:18px 22px;display:flex;gap:14px;align-items:flex-start;color:var(--muted)}.bx i.sp{flex:none;width:30px;height:30px;border:4px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:wgs 1s linear infinite}.bx .bar{height:8px;background:var(--border);border-radius:8px;margin:0 22px 20px;overflow:hidden}.bx .bar b{display:block;height:100%;width:3%;background:var(--blue);border-radius:8px;animation:wgbar 120s linear forwards}.pgc{max-width:440px;margin:24px auto}.pgc .bx{max-width:none}.pgc .nav{padding:0 22px 20px;margin:0}@keyframes wgs{to{transform:rotate(360deg)}}@keyframes wgbar{to{width:95%}}.btn i.sp{width:18px;height:18px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:wgs 1s linear infinite;display:inline-block}.btn.busy{opacity:.85;cursor:wait}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--green);color:#fff;border-radius:12px;padding:12px 18px;font-weight:700;display:flex;gap:8px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:8;transition:opacity .4s;white-space:nowrap}.help{background:var(--soft);border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-top:12px;font-size:14px;color:var(--muted)}.help a{font-weight:700}" "\r\n";
@@ -429,6 +430,13 @@ void handleRoot() {
 
   // ---- Alarms & sounds ----
   detailsOpen(message, "al", "Alarms & sounds", sec);
+  // Wee Glo: one switch for all alarms and sounds, for families who only want a display
+  message += "<div class=\"row\"><span class=\"mst\">Alarms and sounds</span><span><a class=\"sw";
+  if (cfg.alarms_on) message += " on";
+  message += "\" href=\"switch?param=alarms_on&s=al\">"; message += cfg.alarms_on ? "ON" : "OFF"; message += "</a></span>";
+  if (cfg.alarms_on) message += "<span class=\"note\">On: Wee Glo plays the alarms and warnings set below.</span>";
+  else message += "<span class=\"note\"><b class=\"r\">Off: Wee Glo only shows the readings. No sound for a low, a high or no readings.</b> Use another alarm, like the MiniMed app.</span>";
+  message += "</div>\r\n<div"; if (!cfg.alarms_on) message += " class=\"dim\""; message += ">\r\n";
   rowEdit(message, "Snooze timeout", String(cfg.snooze_timeout) + " min", "alarmTiming", "al");
   rowEdit(message, "Repeat alarm every", String(cfg.alarm_repeat) + " min", "alarmTiming", "al");
   rowEdit(message, "Warning sound below", String(cfg.snd_warning*mult, decpl) + " " + sgvUnits, "sndAlarms", "al", "t");
@@ -441,6 +449,16 @@ void handleRoot() {
   rowToggle(message, "Test alarm at startup", cfg.snd_alarm_at_startup, "snd_alarm_at_startup", "al");
   rowEdit(message, "Warning sound volume", String(cfg.warning_volume) + "%", "sndAlarms", "al", "t");
   rowEdit(message, "Alarm sound volume", String(cfg.alarm_volume) + "%", "sndAlarms", "al", "t");
+  message += "</div>\r\n";   // end of the alarm rows that grey out when alarms are off
+  // Wee Glo: the spoken warning when the sensor has 6 hours left. It has its own switch and still
+  // speaks with alarms off, so these rows stay usable.
+  rowToggle(message, "Sensor running out (6 hours left)", cfg.sensor_warn, "sensor_warn", "al");
+  message += "<div class=\"row\"><span>Warning voice</span><span class=\"seg\">";
+  message += "<a"; if (cfg.warn_voice != 1) message += " class=\"act\""; message += " href=\"switch?param=warn_voice&v=0&s=al\">Woman</a>";
+  message += "<a"; if (cfg.warn_voice == 1) message += " class=\"act\""; message += " href=\"switch?param=warn_voice&v=1&s=al\">Man</a>";
+  message += "</span><span class=\"note\">Says \"Warning, six hours of sensor left\" once, at the alarm sound volume. CareLink only for now.</span></div>\r\n";
+  message += "<div class=\"row\"><span>Hear it now</span><span><button type=\"button\" class=\"btn2\" "
+             "onclick=\"var b=this;b.disabled=true;b.textContent='Playing...';fetch('/sensorwarntest').catch(function(){}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Play test';},2500);});\">Play test</button></span></div>\r\n";
   message += "</details>\r\n";
 
   // ---- WiFi & network ----
@@ -665,7 +683,7 @@ void otaRunUpdate() {
       M5.Lcd.println("Restarting ...");
       M5.update();
       delay(1000);
-      ESP.restart();
+      wgRestart(WG_WHY_UPDATE);
       break;
   }
 }
@@ -740,7 +758,7 @@ void handleUpdate() {
 
         M5.update();
         delay(1000);
-        ESP.restart();
+        wgRestart(WG_WHY_UPDATE);
         break;
     }    
   } else {
@@ -878,6 +896,16 @@ void handleSwitchConfig() {
       }
       else if(param.equals("snd_alarm_at_startup")) {
         cfg.snd_alarm_at_startup = !cfg.snd_alarm_at_startup;
+      }
+      else if(param.equals("alarms_on")) {        // Wee Glo: all alarms and sounds on or off
+        cfg.alarms_on = !cfg.alarms_on;
+      }
+      else if(param.equals("sensor_warn")) {      // Wee Glo: sensor running out
+        cfg.sensor_warn = !cfg.sensor_warn;
+      }
+      else if(param.equals("warn_voice")) {       // Wee Glo: 0 = woman, 1 = man
+        if(haveVal && (val==0 || val==1)) cfg.warn_voice = val;
+        else cfg.warn_voice = cfg.warn_voice ? 0 : 1;
       }
       else if(param.equals("info_line")) {
         if(haveVal && val>=0 && val<=3)
@@ -1491,11 +1519,11 @@ void handleSaveConfig() {
     M5.update();
     WiFi.softAPdisconnect(true);
     delay(1000);
-    ESP.restart();
+    wgRestart(WG_WHY_SETTINGS);
   } else if (restartPending) {
     M5.update();
     delay(1000);
-    ESP.restart();
+    wgRestart(WG_WHY_SETTINGS);
   } else {
     M5.Lcd.fillScreen(BLACK);
     draw_page();
@@ -1595,7 +1623,7 @@ void handleClearConfigFlash() {
     prefs.clear();
     prefs.end();
   }
-  ESP.restart();
+  wgRestart(WG_WHY_SETTINGS);
 }
 
 void handleNotFound() {
@@ -1966,7 +1994,7 @@ void handleWeeGloCard() {
     delay(500);
     if (cfg.is_task_bootstrapping) WiFi.softAPdisconnect(true);
     delay(1000);
-    ESP.restart();
+    wgRestart(WG_WHY_SETTINGS);
     return;
   }
 
