@@ -2,6 +2,12 @@
 
 ## Revisions
 
+### 19 December 2026 (Wee Glo 2026121802: steady sensor day, more on the Error Log)
+
+* Sensor day fix: on 19 Dec 2026, while CareLink's data was stuck, the line under the time jumped from "day 2 of 7" to "day 8 of 15". The time left now goes through `carelink::trackSensor()`: on one sensor it only goes down (an hour's slack), so a jump up is taken only for a new sensor, after a warm-up or the old sensor ending, or once the higher value has held for 3 hours. The sensor length (7 or 15 days) is set once per sensor from its first value (`careLinkSensorDays()`). The 6-hour warning uses the same steady value. Unit tests added.
+* Error Log screen: three new lines in yellow, "Last new reading" (time of the newest reading the data source had), "CareLink checked" (time of the last data check, OK or the error code; Nightscout, Dexcom or Libre for other sources) and "Restarted" (time and reason: power, low power, crash, Wi-Fi lost, update, settings, errors, planned). The reason is kept in `RTC_NOINIT` memory with a marker by the new `wgRestart()` (`WeeGloRestart.cpp`), used in place of `ESP.restart()`. To make room, the screen shows the 2 newest error rows (newest first) instead of 6 oldest.
+
+
 ### 18 December 2026 (Wee Glo 2026121801: sensor running out, warm-up screen)
 
 * CareLink: `sensorDurationHours` / `sensorDurationMinutes` are now kept from each reply (also when there is no current reading). `carelink::sensorMinutesLeft()` reads the minutes either as minutes past the hour (under 60) or as the whole time left, and ignores impossible values. Unit tests added for 7, 6 and 5.5 hours left, missing values and warm-up.
