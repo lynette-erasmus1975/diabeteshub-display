@@ -4,7 +4,7 @@
 
 ### 19 December 2026 (Wee Glo 2026121803 to 2026121805: alarms off, display only)
 
-* New setting `alarms_on` (NVS, on by default): one switch at the top of Alarms & sounds. Off silences every alarm and warning sound in `handleAlarmsInfoLine` (low, high, no readings, LOOP error), and the test alarm at start-up; the vibration motor only runs with sounds, so it stops too. The settings below it are kept and shown greyed out. Colours, the bottom bar and the side lights still show; the bar says "Alarms off" in place of "Snooze", and Wee Glo always shows "Alarms off" in amber just under the minutes box (2026121804; in 03 it sat at the bottom left, under the brightness icon). The "Play test" buttons still play when asked. The Wee Glo start-up jingle, the unicorn sparkle and the 6-hour sensor voice warning (its own switch) still play (2026121805).
+* New setting `alarms_on` (NVS, on by default): one switch at the top of Alarms & sounds. Off silences every alarm and warning sound in `handleAlarmsInfoLine` (low, high, no readings, LOOP error), and the test alarm at start-up; the vibration motor only runs with sounds, so it stops too. The alarm settings below it are kept and shown greyed out; the sensor warning rows stay usable. Colours, the bottom bar and the side lights still show; the bar says "Alarms off" in place of "Snooze", and Wee Glo always shows "Alarms off" in amber just under the minutes box (2026121804; in 03 it sat at the bottom left, under the brightness icon). The "Play test" buttons still play when asked. The Wee Glo start-up jingle, the unicorn sparkle and the 6-hour sensor voice warning (its own switch) still play (2026121805).
 
 
 ### 19 December 2026 (Wee Glo 2026121802: steady sensor day, more on the Error Log)

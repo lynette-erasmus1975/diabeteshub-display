@@ -449,7 +449,9 @@ void handleRoot() {
   rowToggle(message, "Test alarm at startup", cfg.snd_alarm_at_startup, "snd_alarm_at_startup", "al");
   rowEdit(message, "Warning sound volume", String(cfg.warning_volume) + "%", "sndAlarms", "al", "t");
   rowEdit(message, "Alarm sound volume", String(cfg.alarm_volume) + "%", "sndAlarms", "al", "t");
-  // Wee Glo: the spoken warning when the sensor has 6 hours left
+  message += "</div>\r\n";   // end of the alarm rows that grey out when alarms are off
+  // Wee Glo: the spoken warning when the sensor has 6 hours left. It has its own switch and still
+  // speaks with alarms off, so these rows stay usable.
   rowToggle(message, "Sensor running out (6 hours left)", cfg.sensor_warn, "sensor_warn", "al");
   message += "<div class=\"row\"><span>Warning voice</span><span class=\"seg\">";
   message += "<a"; if (cfg.warn_voice != 1) message += " class=\"act\""; message += " href=\"switch?param=warn_voice&v=0&s=al\">Woman</a>";
@@ -457,7 +459,7 @@ void handleRoot() {
   message += "</span><span class=\"note\">Says \"Warning, six hours of sensor left\" once, at the alarm sound volume. CareLink only for now.</span></div>\r\n";
   message += "<div class=\"row\"><span>Hear it now</span><span><button type=\"button\" class=\"btn2\" "
              "onclick=\"var b=this;b.disabled=true;b.textContent='Playing...';fetch('/sensorwarntest').catch(function(){}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Play test';},2500);});\">Play test</button></span></div>\r\n";
-  message += "</div></details>\r\n";
+  message += "</details>\r\n";
 
   // ---- WiFi & network ----
   detailsOpen(message, "wf", "WiFi & network", sec);
