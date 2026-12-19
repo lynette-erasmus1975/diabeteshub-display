@@ -104,7 +104,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026121803");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026121804");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -1801,12 +1801,6 @@ void handleAlarmsInfoLine(struct NSinfo *ns) {
             } else {
               // normal glycemia state
               M5.Lcd.fillRect(0, 220, 320, 20, TFT_BLACK);
-              if(!cfg.alarms_on) {      // Wee Glo: display only, so nobody counts on it to wake them
-                M5.Lcd.setFreeFont(FSSB9);
-                M5.Lcd.setTextColor(0xF4E1, TFT_BLACK);
-                M5.Lcd.drawString("Alarms off", 4, 240);
-                M5.Lcd.setFreeFont(FSSB12);
-              }
               M5.Lcd.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
               if(cfg.LED_strip_mode==3) {
                 pixels.fill(pixels.Color(0, maxint, 0));
@@ -2166,6 +2160,16 @@ void draw_page() {
         M5.Lcd.drawString("Err", 260, 32);
       } else {
         M5.Lcd.drawNumber(sensorDifMin, 260, 32);
+      }
+      // Wee Glo: with all alarms off, "Alarms off" in amber just under the minutes box, so nobody
+      // counts on Wee Glo to wake them. The strip is cleared first, so it goes when alarms are on again.
+      M5.Lcd.fillRect(200, 91, 120, 18, TFT_BLACK);   // stops above the graph (its dots reach up to y=110)
+      if(!cfg.alarms_on) {
+        M5.Lcd.setFreeFont(FSSB9);
+        M5.Lcd.setTextColor(0xF4E1, TFT_BLACK);
+        M5.Lcd.drawString("Alarms off", 260, 99);
+        M5.Lcd.setFreeFont(FSSB24);
+        M5.Lcd.setTextColor(TFT_BLACK, tdColor);
       }
       M5.Lcd.setTextSize(1);
       M5.Lcd.setFreeFont(FSSB12);
