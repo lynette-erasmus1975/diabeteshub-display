@@ -2,6 +2,14 @@
 
 ## Revisions
 
+### 29 December 2026 (Wee Glo 2026122901: CareLink steps for newer browsers, clearer settings)
+
+* CareLink sign-in: newer Chrome cuts the code out of the Console line, so the steps now copy the `Location` text from the Network panel. The old Console line is still accepted. On a phone (`wgOnPhone()`, from the User-Agent, collected in `setup()`) the card shows "Do this step on a computer" with the live address, Copy and Email it to myself.
+* Settings home: Check for updates and Advanced settings are cards, and each card shows "Phone or computer" or "Computer only".
+* Alarm levels: errors name the two levels that clash, outline them and keep the typed values. `/card?c=alarmsoff` asks first; `alarms_on` only changes by POST.
+* The settings and finish pages follow `alarms_on` instead of always saying the alarms are on.
+* Play buttons wait for `/soundtest` to answer before saying a sound is playing, and say so if Wee Glo can't be reached.
+
 ### 19 December 2026 (Wee Glo 2026121803 to 2026121805: alarms off, display only)
 
 * New setting `alarms_on` (NVS, on by default): one switch at the top of Alarms & sounds. Off silences every alarm and warning sound in `handleAlarmsInfoLine` (low, high, no readings, LOOP error), and the test alarm at start-up; the vibration motor only runs with sounds, so it stops too. The alarm settings below it are kept and shown greyed out; the sensor warning rows stay usable. Colours, the bottom bar and the side lights still show; the bar says "Alarms off" in place of "Snooze", and Wee Glo always shows "Alarms off" in amber just under the minutes box (2026121804; in 03 it sat at the bottom left, under the brightness icon). The "Play test" buttons still play when asked. The Wee Glo start-up jingle, the unicorn sparkle and the 6-hour sensor voice warning (its own switch) still play (2026121805).

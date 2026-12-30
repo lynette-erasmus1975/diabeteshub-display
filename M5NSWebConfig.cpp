@@ -1537,6 +1537,40 @@ void handleSaveConfig() {
 // web sign-in, which the device can't show, so the user signs in on their phone or computer
 // and pastes back the address the browser ends on. The device then exchanges the code in it
 // for a long-lived login, kept in flash and renewed automatically.
+// Wee Glo: a DiabetesHub setup video, played from diabeteshub.ie (needs the internet, so not while Wee Glo is on its own setup Wi-Fi)
+static void wgVideo(String& m, const char* file, const char* label, const char* ver) {
+  if (cfg.is_task_bootstrapping) return;
+  String u = WG_SITE "/wee-glo/videos/"; u += file;
+  m += "<div class=\"vid\"><video controls playsinline preload=\"none\" poster=\""; m += u; m += ".jpg?v="; m += ver; m += "\" aria-label=\"Video: "; m += label;
+  m += "\"><source src=\""; m += u; m += ".mp4?v="; m += ver; m += "\" type=\"video/mp4\"></video></div>\r\n";
+}
+
+// Wee Glo: is this page open on a phone or tablet? iPhone and Android get exactly the same pages.
+static bool wgOnPhone() {
+  String ua = w3srv.header("User-Agent");
+  return ua.indexOf("iPhone") >= 0 || ua.indexOf("iPad") >= 0 || ua.indexOf("Android") >= 0 || ua.indexOf("Mobile") >= 0;
+}
+
+// Wee Glo: the CareLink step on a phone. Phones never show the sign-in code, so this sends parents to a
+// computer, with the address Wee Glo has right now (it changes with the Wi-Fi, so it's never a fixed one).
+static void wgCareLinkOnPhone(String& m) {
+  String url = "http://"; url += WiFi.localIP().toString();
+  m += "<p style=\"margin:0 0 12px\">It won't work on a phone, iPhone or Android. You only need the computer for this one step.</p>\r\n";
+  m += "<ol style=\"padding-left:22px;margin:0 0 10px\"><li>Put the computer on the same Wi-Fi as Wee Glo.</li><li>Open Chrome or Edge.</li><li>Type this at the very top, dots included:</li></ol>\r\n";
+  m += "<p id=\"wgurl\" style=\"background:var(--bpp);color:var(--blue);border-radius:10px;padding:12px;text-align:center;font-weight:700;font-size:18px;margin:0 0 10px\">"; m += url; m += "</p>\r\n";
+  m += "<div class=\"nav\" style=\"margin:0 0 6px\"><button type=\"button\" class=\"btn g\" id=\"wgcopy\">Copy</button>"
+       "<a class=\"btn o\" style=\"flex:1;padding:0 8px;white-space:nowrap;font-size:15px\" href=\"mailto:?subject=Wee%20Glo%20settings&amp;body=Open%20this%20on%20a%20computer%2C%20on%20the%20same%20Wi-Fi%20as%20Wee%20Glo%3A%20"; m += url; m += "\">Email it to myself</a></div>\r\n";
+  m += "<p class=\"small\" id=\"wgcopied\" role=\"status\" style=\"margin:0 0 12px\">This is your Wee Glo's address right now. It can change if you change Wi-Fi.</p>\r\n";
+  m += "<p style=\"margin:0 0 14px\">Then click <b>CareLink sign-in</b> on the computer, and play this video here while you do it.</p>\r\n";
+  wgVideo(m, "setup-3-carelink-computer", "signing in to CareLink on a computer", "6");
+  m += "<a class=\"btn\" style=\"width:100%\" href=\"/\">"; m += WG_BACK_EARLY; m += "Back to settings</a>\r\n";
+  // Browsers only allow the newer copy command on https pages, so this uses the older one that works on Wee Glo's own page
+  m += "<script>document.getElementById('wgcopy').onclick=function(){var u=document.getElementById('wgurl').textContent,t=document.createElement('textarea'),ok=false;"
+       "t.value=u;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';document.body.appendChild(t);t.focus({preventScroll:true});t.select();t.setSelectionRange(0,u.length);"
+       "try{ok=document.execCommand('copy');}catch(e){}t.remove();"
+       "document.getElementById('wgcopied').textContent=ok?'Copied. Paste it into a message or email to yourself.':'Press and hold the address above to copy it.';};</script>\r\n";
+}
+
 void handleCareLink() {
   String result;
   bool resultOk = false;
@@ -1557,6 +1591,7 @@ void handleCareLink() {
   message += "<a class=\"bk\" href=\"/\">"; message += WG_BACK_EARLY; message += " All settings</a><p class=\"cnt\">2 of 5</p>\r\n";
   bool justSignedIn = resultOk && w3srv.method() == HTTP_POST && !w3srv.hasArg("action");
   bool signedIn = careLinkHasLogin() && !careLinkNeedsSignIn();
+  bool onPhone = wgOnPhone();
   if (justSignedIn || signedIn) {
     // Done: say so clearly and lead on to the next step, with signing in again tucked away.
     message += "<div class=\"card\"><h2>CareLink sign-in</h2>\r\n";
@@ -1567,27 +1602,37 @@ void handleCareLink() {
                "<a class=\"btn g\" href=\"/card?c=alarms\">Next: alarm levels</a></div></div>\r\n";  // "Next", so it isn't mixed up with the guide's own Done, next step
     message += "<details style=\"margin-top:14px\"><summary>Sign in again</summary><div style=\"padding:0 12px 12px\">";
   } else {
-    message += "<div class=\"card\"><h2>CareLink sign-in</h2>\r\n";
+    message += "<div class=\"card\">";
+    if (onPhone && !cfg.is_task_bootstrapping)
+      message += "<h2 style=\"display:flex;align-items:center;gap:10px\"><span style=\"color:var(--blue);display:flex\"><svg viewBox=\"0 0 24 24\" width=\"26\" height=\"26\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"5\" width=\"16\" height=\"11\" rx=\"1.5\"/><path d=\"M2 19h20\"/></svg></span>Do this step on a computer</h2>\r\n";
+    else
+      message += "<h2>CareLink sign-in</h2>\r\n";
     if (result.length()) {
       message += "<p class=\"bad\">"; message += htmlEscape(result);
-      message += " Sign in once more on the CareLink tab, and copy the new red line straight away.</p>\r\n";
+      message += " Sign in once more on the CareLink tab, and copy the new Location text straight away.</p>\r\n";
     }
   }
   if (cfg.is_task_bootstrapping)
     message += "<p class=\"bad\">Set up your home Wi-Fi first. CareLink sign-in needs the internet.</p>\r\n";
+  if (onPhone && cfg.is_task_bootstrapping) {
+    message += "<a class=\"btn\" style=\"width:100%\" href=\"/\">"; message += WG_BACK_EARLY; message += "Back to settings</a>\r\n";
+  } else if (onPhone) {
+    wgCareLinkOnPhone(message);
+  } else {
   message += "<p><b>Do this on a computer</b> with Chrome or Edge. Phones hide the sign-in code Wee Glo needs. "
              "Use the care partner account you made just for Wee Glo, not the one in your CareLink Connect app.</p>\r\n";
   // Wee Glo: the same short video as the DiabetesHub guide, played from diabeteshub.ie, so this step looks like the others
-  message += "<div class=\"vid\"><video controls playsinline preload=\"none\" poster=\"" WG_SITE "/wee-glo/videos/setup-3-carelink-computer.jpg?v=5\" aria-label=\"Video: signing in to CareLink on a computer\">"
-             "<source src=\"" WG_SITE "/wee-glo/videos/setup-3-carelink-computer.mp4?v=5\" type=\"video/mp4\"></video></div>\r\n";
+  wgVideo(message, "setup-3-carelink-computer", "signing in to CareLink on a computer", "6");
   String err;
   String loginUrl = careLinkLoginUrl(&cfg, err);
   message += "<ol style=\"padding-left:22px;margin:8px 0\">\r\n";
-  message += "<li>Keep this page open. Click <b>Sign in to CareLink</b> below. CareLink opens in a new tab.</li>\r\n";
-  message += "<li>On the CareLink tab, press <b>Ctrl+Shift+J</b> (on a Mac, Cmd+Option+J). A panel called <b>Console</b> opens.</li>\r\n";
-  message += "<li>Type the email and password. Check the password with the eye icon first: too many wrong tries locks the account.</li>\r\n";
-  message += "<li>Tick <b>I'm not a robot</b>, then click <b>Sign in</b> straight away. The page seems to do nothing. That's normal.</li>\r\n";
-  message += "<li>In the Console, a red line appears starting <b>Failed to launch</b>. Click it three times to select it, then press <b>Ctrl+C</b> (on a Mac, Cmd+C).</li>\r\n";
+  message += "<li>Keep this page open while you do these steps.</li>\r\n";
+  message += "<li>Click <b>Sign in to CareLink</b> below. CareLink opens in a new tab.</li>\r\n";
+  message += "<li>On the CareLink tab, press <b>F12</b> (on a Mac, Cmd+Option+I). A panel opens. Click <b>Network</b> at the top of it. If you can't see it, click <b>&raquo;</b> first.<br>Nothing happens? Hold <b>Fn</b> and press F12, or press <b>Ctrl+Shift+I</b>.</li>\r\n";
+  message += "<li>Tick <b>Keep log</b> (some computers say Preserve log), click <b>All</b>, and type <b>resume</b> in the Filter box.</li>\r\n";
+  message += "<li>Type the email and password. Check the password with the eye icon first: too many wrong tries locks the account. Tick <b>I'm not a robot</b>, then click <b>Sign in</b> straight away.</li>\r\n";
+  message += "<li>The page seems to do nothing. That's normal. A line starting <b>resume</b> appears in the panel. Click it, then scroll down to <b>Location</b>.</li>\r\n";
+  message += "<li>Click the text beside Location three times to select it, then press <b>Ctrl+C</b> (on a Mac, Cmd+C). It starts with <b>com.medtronic</b>.</li>\r\n";
   message += "<li>Come back to this tab, paste it in the box below (<b>Ctrl+V</b>, or Cmd+V on a Mac), and click <b>Finish sign-in</b> within a minute.</li>\r\n";
   message += "</ol>\r\n";
   if (loginUrl.length()) {
@@ -1597,11 +1642,12 @@ void handleCareLink() {
     message += "<p class=\"bad\">The CareLink sign-in page isn't available right now: "; message += htmlEscape(err); message += "</p>\r\n";
   }
   message += "<form action=\"/carelink\" method=\"post\" accept-charset=\"utf-8\" data-wait=\"CareLink|Signing in to CareLink|This takes a few seconds. Keep this page open.\">\r\n";
-  message += "<label class=\"fld\" for=\"pasted\">Paste the red line here</label>"
-             "<textarea class=\"inp\" id=\"pasted\" name=\"pasted\" rows=\"4\" style=\"padding:10px\" placeholder=\"Failed to launch 'com.medtronic.carepartner:/sso?code=...' because...\"></textarea>\r\n";
+  message += "<label class=\"fld\" for=\"pasted\">Paste the Location text here</label>"
+             "<textarea class=\"inp\" id=\"pasted\" name=\"pasted\" rows=\"4\" style=\"padding:10px\" placeholder=\"com.medtronic.carepartner:/sso?code=...\"></textarea>\r\n";
   message += "<div class=\"nav\"><a class=\"btn o\" href=\"/\">"; message += WG_BACK_EARLY; message += "Back</a>"
              "<button class=\"btn g\" type=\"submit\">Finish sign-in</button></div>\r\n";
   message += "</form>";
+  }
   message += (justSignedIn || signedIn) ? "</div></details>\r\n" : "</div>\r\n";
   message += "<details style=\"margin-top:14px\"><summary>More</summary><div style=\"padding:0 12px 12px\">";
   message += "<p class=\"small\">You can also paste the contents of a logindata.json file made by the carelink-python-client login script.</p>";
@@ -1665,12 +1711,32 @@ static bool wgWifiDone() {
 }
 static bool wgCareLinkDone() { return careLinkHasLogin() && !careLinkNeedsSignIn(); }
 
+// Wee Glo: which device a card can be done on, shown under its line (CareLink sign-in needs a computer)
+static void wgDevice(String& m, bool computerOnly) {
+  if (computerOnly)
+    m += "<span style=\"display:flex;align-items:center;gap:5px;color:var(--blue);font-weight:700;margin-top:2px\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"5\" width=\"16\" height=\"11\" rx=\"1.5\"/><path d=\"M2 19h20\"/></svg>Computer only</span>";
+  else
+    m += "<span style=\"display:flex;align-items:center;gap:5px;margin-top:2px\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"7\" y=\"2\" width=\"10\" height=\"20\" rx=\"2\"/><path d=\"M11 18h2\"/></svg>Phone or computer</span>";
+}
+
+// Wee Glo: Check for updates and Advanced settings, the same cards as the steps, with a soft blue circle
+static void wgExtraCard(String& m, const char* icon, const char* href, const char* wait, const char* title, const String& sub) {
+  m += "<a class=\"cl\" href=\""; m += href; m += "\"";
+  if (wait) { m += " data-wait=\""; m += wait; m += "\""; }
+  m += "><span class=\"ci\" style=\"background:var(--bpp);color:var(--blue)\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">"; m += icon;
+  m += "</svg></span><span class=\"tx\"><b>"; m += title; m += "</b><span>"; m += sub; m += "</span>";
+  wgDevice(m, false);
+  m += "</span><span class=\"ar\">"; m += WG_CHEV; m += "</span></a>\r\n";
+}
+
 static void wgCard(String& m, int n, bool done, const char* href, const char* title, const String& sub) {
   m += "<a class=\"cl"; if (done) m += " dn"; m += "\" href=\""; m += href; m += "\"";
   if (strcmp(href, "/card?c=wifi") == 0) m += " data-wait=\"Home Wi-Fi|Looking for Wi-Fi networks|This takes about 10 seconds.\"";
   m += "><span class=\"ci\">";
   if (done) m += WG_TICK; else m += n;
-  m += "</span><span class=\"tx\"><b>"; m += title; m += "</b><span>"; m += sub; m += "</span></span><span class=\"ar\">";
+  m += "</span><span class=\"tx\"><b>"; m += title; m += "</b><span>"; m += sub; m += "</span>";
+  wgDevice(m, strcmp(href, "/carelink") == 0);
+  m += "</span><span class=\"ar\">";
   m += WG_CHEV; m += "</span></a>\r\n";
 }
 
@@ -1690,6 +1756,12 @@ void wgSendSimplePage(const char* title, const String& body, const char* backHre
 
 static String wgNum(float v) { return String(v * (cfg.show_mgdl ? 18 : 1), cfg.show_mgdl ? 0 : 1); }
 static const char* wgUnits() { return cfg.show_mgdl ? "mg/dL" : "mmol/L"; }
+
+// Wee Glo: shown wherever the alarms are off. A button, not a link, so nothing can switch them by opening a page.
+static void wgAlarmsOnButton(String& m) {
+  m += "<form action=\"/card\" method=\"post\" data-quick=\"1\"><input type=\"hidden\" name=\"c\" value=\"alarmson\">"
+       "<button class=\"btn\" type=\"submit\" style=\"width:100%;margin-bottom:14px\">Turn the alarms back on</button></form>\r\n";
+}
 
 // Wee Glo finish screen (after the last setup step, or from the link on the settings page).
 // Built from this Wee Glo's own settings. "Play" buttons call /soundtest, which plays the sound once with the lights.
@@ -1712,14 +1784,16 @@ void wgFinishPage(String& m) {
   const String iHelp = wgSv("<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01\"/>", 22);
   const String iArrow = wgSv("<path d=\"M5 12h14M13 6l6 6-6 6\"/>", 20);
   // the four "done" tiles: a tick, a title, a line, and a link to change it
-  auto tile = [&](const String& ic, const String& b, const String& sub, const char* href, const char* link, const char* wait) {
-    m += "<div class=\"t\"><span class=\"ok2\">"; m += WG_TICK; m += "</span><div class=\"ic\">"; m += ic; m += "</div><b>"; m += b;
+  auto tile = [&](const String& ic, const String& b, const String& sub, const char* href, const char* link, const char* wait, bool off = false) {
+    m += "<div class=\"t\">"; if (!off) { m += "<span class=\"ok2\">"; m += WG_TICK; m += "</span>"; }   // no green tick when the alarms are off
+    m += "<div class=\"ic\">"; m += ic; m += off ? "</div><b style=\"color:var(--red)\">" : "</div><b>"; m += b;
     m += "</b><span>"; m += sub; m += "</span><a href=\""; m += href; m += "\""; if (wait) { m += " data-wait=\""; m += wait; m += "\""; }
     m += ">"; m += link; m += "</a></div>";
   };
   m += "<style>" ".fin .hero{background:linear-gradient(160deg,#1E3A8A,#1D4ED8);color:#fff;border-radius:20px;padding:20px;display:flex;gap:18px;align-items:center;margin:4px 0 14px;box-shadow:0 10px 30px rgba(29,78,216,.25)}.fin .hero .dev{flex:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}.fin .badge{display:inline-flex;align-items:center;gap:6px;background:#86EFAC;color:#14532D;font-weight:800;font-size:13px;border-radius:20px;padding:3px 10px}.fin .hero h1{color:#fff;font-size:24px;margin:8px 0 4px}.fin .hero p{margin:0;color:rgba(255,255,255,.88)}.fin h1:focus{outline:none}.fin .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}.fin .t{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px;position:relative}.fin .t .ic{width:36px;height:36px;border-radius:10px;background:var(--bpp);color:var(--blue);display:flex;align-items:center;justify-content:center;margin-bottom:8px}.fin .t .ok2{position:absolute;top:12px;right:12px;width:22px;height:22px;border-radius:50%;background:var(--green);display:flex;align-items:center;justify-content:center}.fin .t b{display:block;color:var(--green);padding-right:24px}.fin .t span{display:block;font-size:14px;color:var(--muted)}.fin .t a{display:inline-block;font-size:14px;font-weight:700;margin-top:4px}.fin .sec{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px 18px;margin:0 0 14px}.fin h2{font-size:18px;margin:0 0 12px;display:flex;align-items:center;gap:8px}.fin h2 svg{color:var(--blue);flex:none}.fin h2 small{font-weight:400;font-size:14px;color:var(--muted)}.fin .lts{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:8px}.fin .lts2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.fin .lt{border-radius:12px;padding:12px 8px;text-align:center;font-weight:700;font-size:14px;background:var(--soft);border:1px solid var(--border);color:var(--text)}.fin .lt i{display:block;width:30px;height:30px;border-radius:50%;margin:0 auto 6px}.fin .lt small{display:block;font-weight:400;color:var(--muted);font-size:13px;margin-top:2px}.fin .lt .d3{display:flex;justify-content:center;gap:4px;margin:6px auto 12px}.fin .lt .d3 i{width:18px;height:18px;margin:0;border:1px solid #CBD5E1}.fin .lt-u{background:linear-gradient(135deg,#FEF3C7,#FCE7F3,#DBEAFE);color:#111827}.fin .lt-u small{color:#4B5563}.fin .snd{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border)}.fin .snd:first-of-type{border-top:none}.fin .snd div{flex:1}.fin .snd b{display:block}.fin .snd span{font-size:14px;color:var(--muted)}.fin .pb{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:12px;border:2px solid var(--blue);color:var(--blue);background:var(--card);font:inherit;font-weight:700;font-size:15px;white-space:nowrap;cursor:pointer}.fin .pb.p{background:var(--blue);color:#fff}:root[data-theme=dark] .fin .pb.p{color:#0B1220}.fin .pb[disabled]{opacity:.6;cursor:wait}.fin .chk{list-style:none;padding:0;margin:0}.fin .chk li{display:flex;gap:10px;margin:0 0 10px}.fin .chk .n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}.fin .go{display:flex;width:100%;justify-content:center;align-items:center;gap:8px;min-height:56px;border-radius:14px;background:var(--green);color:#fff;font-weight:800;font-size:17px;text-decoration:none;margin:6px 0 10px;box-shadow:0 6px 18px rgba(21,128,61,.25)}.fin .stay{display:flex;align-items:center;justify-content:center;min-height:44px;font-weight:700;text-decoration:none}:root[data-theme=dark] .fin .t b{color:#86EFAC}@media(prefers-color-scheme:dark){:root[data-theme=system] .fin .t b{color:#86EFAC}}@media(max-width:480px){.fin .grid{grid-template-columns:1fr}.fin .hero{flex-direction:column;text-align:center}}" "</style>\r\n";
   m += "<div class=\"fin\"><div class=\"hero\">" WG_DEV_SVG "<div><span class=\"badge\">"; m += wgSv("<path d=\"M5 12.5l4.5 4.5L19 7.5\"/>", 16);
   m += " All set up</span><h1 id=\"fint\" tabindex=\"-1\">Wee Glo is ready for tonight</h1><p>Here's what it's doing now, and what each light and sound means.</p></div></div>\r\n";
+  if (!cfg.alarms_on) wgAlarmsOnButton(m);
   int lm = (cfg.LED_strip_mode >= 0 && cfg.LED_strip_mode < 4) ? cfg.LED_strip_mode : 0;
   const char* lt[4] = {"Side lights off", "Side lights with sound", "Side lights for warnings and alarms", "Side lights always on"};
   const char* ls[4] = {"Turn them on if you have the battery base", "They flash with each sound", "Off while the reading is in range", "Green while the reading is in range"};
@@ -1729,7 +1803,8 @@ void wgFinishPage(String& m) {
   tile(iUser, htmlEscape(careLinkStatus()), "A new reading every 5 minutes", "/carelink", "CareLink sign-in", NULL);
   String a = "Alarm below "; a += wgNum(cfg.snd_alarm); a += " and above "; a += wgNum(cfg.snd_alarm_high);
   String as = "Warnings at "; as += wgNum(cfg.snd_warning); as += " and "; as += wgNum(cfg.snd_warning_high); as += " "; as += wgUnits();
-  tile(iBell, a, as, "/card?c=alarms", "Alarm levels", NULL);
+  if (!cfg.alarms_on) { a = "The alarms are off"; as = "It won't make a sound for a low or a high"; }
+  tile(iBell, a, as, "/card?c=alarms", "Alarm levels", NULL, !cfg.alarms_on);
   tile(iLight, lt[lm], ls[lm], "/card?c=lights", "Side lights", NULL);
   m += "</div>\r\n";
   // the lights, then the sounds with a Play button beside each one
@@ -1761,8 +1836,14 @@ void wgFinishPage(String& m) {
        "<a class=\"stay\" href=\"/\">Stay on Wee Glo settings</a></div>\r\n";
   m += "<script>(function(){try{history.replaceState(null,'','/?done=1');}catch(e){}"
        "var msg=document.getElementById('pbmsg');document.querySelectorAll('.fin .pb').forEach(function(b){b.onclick=function(){"
-       "var all=document.querySelectorAll('.fin .pb');all.forEach(function(x){x.disabled=true;});msg.textContent='Playing on Wee Glo now.';"
-       "fetch('/soundtest?k='+b.getAttribute('data-k')).catch(function(){}).then(function(){setTimeout(function(){all.forEach(function(x){x.disabled=false;});msg.textContent='';},{alarm:4200,unicorn:6000}[b.getAttribute('data-k')]||1500);});};});"
+       // Only say it's playing once Wee Glo has answered; if it can't be reached, say that nothing played
+       "var all=document.querySelectorAll('.fin .pb'),k=b.getAttribute('data-k'),c=window.AbortController?new AbortController():null,w=c?setTimeout(function(){c.abort();},15000):0;"
+       "function say(t,bad){msg.className=bad?'bad':'small';msg.style.margin=bad?'10px 0 0':'6px 0 0';msg.textContent=t;}"
+       "function free(){all.forEach(function(x){x.disabled=false;});}"
+       "all.forEach(function(x){x.disabled=true;});say('Asking Wee Glo\\u2026');"
+       "fetch('/soundtest?k='+k,c?{signal:c.signal,cache:'no-store'}:{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;clearTimeout(w);say('Playing on Wee Glo now.');"
+       "setTimeout(function(){free();say('');},{alarm:4200,unicorn:6000}[k]||1500);}).catch(function(){clearTimeout(w);free();"
+       "say(\"Couldn't reach Wee Glo, so nothing played. Check this phone or computer is on the same Wi-Fi, then try again.\",true);});};});"
        "var t=document.getElementById('fint');if(t)try{t.focus({preventScroll:true});}catch(e){}})();</script>\r\n";
   wgPageEnd(m, NULL, NULL);
   w3srv.send(200, "text/html; charset=utf-8", m);
@@ -1787,7 +1868,10 @@ void handleWeeGloHome() {
          ".sg{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border-radius:12px;border:2px solid var(--blue);color:var(--blue);background:var(--card);font-weight:700;text-decoration:none;text-align:center;padding:6px 14px;margin:0 0 16px}"
          "@media(max-width:480px){.su{flex-direction:column;text-align:center}}</style>\r\n";
     m += "<div class=\"su\" id=\"done\">" WG_DEV_SVG "<div><span class=\"bg\">"; m += wgSv("<path d=\"M5 12.5l4.5 4.5L19 7.5\"/>", 14);
-    m += " All set up</span><h2>Wee Glo is ready</h2><p>It shows the readings, and the alarms are on.</p></div></div>\r\n";
+    m += " All set up</span><h2>Wee Glo is ready</h2><p>";
+    m += cfg.alarms_on ? "It shows the readings, and the alarms are on." : "It shows the readings, but <b>the alarms are off</b>. It won't make a sound for a low or a high.";
+    m += "</p></div></div>\r\n";
+    if (!cfg.alarms_on) wgAlarmsOnButton(m);
     m += "<div class=\"nx\"><h2>What's next</h2><ul>";
     const char* nxB[4] = {"Unplug it from the computer", "Put it where you'll see and hear it", "Keep the pump and phone alarms on", "Change a setting later"};
     const char* nxS[4] = {"It keeps its settings and joins your Wi-Fi anywhere in the house.", "By the bed, on a USB charger or the battery base.",
@@ -1821,12 +1905,16 @@ void handleWeeGloHome() {
   wgCard(m, 4, seen & 2, "/card?c=lights", "Side lights", lsub);
   wgCard(m, 5, seen & 4, "/card?c=screen", "Screen and sound", "Brightness, time, volume");
   m += "</div>\r\n";
-  m += "<p class=\"small\" style=\"margin-top:18px\"><a href=\"/all\">Advanced settings</a> &middot; <a href=\"/fwcheck\" data-wait=\"Updates|Checking for a new version|This takes a few seconds.\">Check for updates</a></p>\r\n";
+  m += "<div class=\"list\" style=\"margin-top:20px\">\r\n";
+  String usub = "You have Wee Glo "; usub += M5NSversion;
+  wgExtraCard(m, "<path d=\"M21 12a9 9 0 1 1-3-6.7L21 8\"/><path d=\"M21 3v5h-5\"/>", "/fwcheck", "Updates|Checking for a new version|This takes a few seconds.", "Check for updates", usub);
+  wgExtraCard(m, "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1\"/>", "/all", NULL, "Advanced settings", "Every setting, for confident users");
+  m += "</div>\r\n";
   m += "<div class=\"help\">Help and the setup guide: <a href=\"" WG_SITE "/wee-glo\" target=\"_blank\" rel=\"noopener\">diabeteshub.ie/wee-glo</a> &middot; <a href=\"mailto:weeglo@diabeteshub.ie\">weeglo@diabeteshub.ie</a><br>Wee Glo "; m += M5NSversion; m += " &middot; "; m += cfg.deviceName; m += "</div>\r\n";
   // Wee Glo: a short "saved" note after a quick save, then it fades away
   if (w3srv.hasArg("saved")) {
     String sv = w3srv.arg("saved");
-    const char* t = sv.equals("alarms") ? "Alarm levels saved" : sv.equals("lights") ? "Side lights saved" : sv.equals("screen") ? "Screen and sound saved" : "Saved";
+    const char* t = sv.equals("alarms") ? "Alarm levels saved" : sv.equals("alarmsoff") ? "Alarms turned off" : sv.equals("alarmson") ? "Alarms turned on" : sv.equals("lights") ? "Side lights saved" : sv.equals("screen") ? "Screen and sound saved" : "Saved";
     m += "<div class=\"toast\" id=\"wgtoast\" role=\"status\">"; m += WG_TICK; m += " "; m += t; m += "</div>"
          "<script>try{history.replaceState(null,'','/');}catch(e){}setTimeout(function(){var t=document.getElementById('wgtoast');if(t){t.style.opacity='0';setTimeout(function(){t.remove();},500);}},2500);</script>\r\n";
   }
@@ -1865,14 +1953,20 @@ static void wgCardFormEnd(String& m, const char* save) {
   m += WG_TICK; m += " "; m += save; m += "</button></div></form>\r\n";
 }
 
-static void wgShowCard(const String& c, const String& msg, bool msgOk) {
+static void wgShowCard(const String& c, const String& msg, bool msgOk, const char* bad1 = "", const char* bad2 = "") {
   String m;
   m.reserve(6144);
   pageHeadOpen(m, NULL);
   String note;
   if (msg.length()) { note = "<p class=\""; note += msgOk ? "ok" : "bad"; note += "\">"; note += msg; note += "</p>\r\n"; }
 
-  if (c.equals("wifi")) {
+  if (c.equals("alarmsoff")) {
+    // Wee Glo: a clear warning first. Nothing changes until "Turn alarms off" is pressed.
+    m += "<a class=\"bk\" href=\"/card?c=alarms\">"; m += WG_BACK; m += " Alarm levels</a>\r\n<form class=\"card\" style=\"margin-top:8px\" action=\"/card\" method=\"post\"><input type=\"hidden\" name=\"c\" value=\"alarmsoff\">\r\n";
+    m += "<h2>Turn all alarms off?</h2><p class=\"bad\"><b>Wee Glo will make no sound for a low, a high or no readings.</b> Keep the alarms on the pump and the MiniMed app switched on.</p>\r\n";
+    m += "<p>Wee Glo still shows the readings and the side lights. \"Alarms off\" shows on its screen, so you can always tell.</p>\r\n";
+    m += "<div class=\"nav\"><button class=\"btn o\" type=\"submit\" style=\"flex:1;padding:0 8px\">Turn alarms off</button><a class=\"btn g\" style=\"padding:0 8px\" href=\"/card?c=alarms\">Keep alarms on</a></div></form>\r\n";
+  } else if (c.equals("wifi")) {
     wgCardForm(m, "wifi", 1, "Home Wi-Fi");
     m += note;
     String saved;
@@ -1894,27 +1988,40 @@ static void wgShowCard(const String& c, const String& msg, bool msgOk) {
     m += "<p class=\"small\">Wee Glo restarts and joins your Wi-Fi when you save.</p>\r\n";
     wgCardFormEnd(m, "Save Wi-Fi");
   } else if (c.equals("alarms")) {
+    // after a mistake, keep what was typed and outline the two boxes that clash
+    auto val = [&](const char* k, const String& cur) { return (w3srv.method() == HTTP_POST && w3srv.hasArg(k)) ? String(w3srv.arg(k)) : cur; };
+    auto ext = [&](const char* k) { return (strcmp(k, bad1) == 0 || strcmp(k, bad2) == 0) ? "inputmode=\"decimal\" aria-invalid=\"true\" style=\"border:2px solid var(--red)\"" : "inputmode=\"decimal\""; };
     wgCardForm(m, "alarms", 3, "Alarm levels");
     m += note;
+    if (!msg.length()) wgVideo(m, "setup-4-alarms-lights", "setting alarms, lights, screen and sound", "6");
     m += "<p>Use the levels your diabetes team gave you. Each side has an early warning and a main alarm.</p>\r\n";
     m += "<p class=\"ok\" style=\"margin:0 0 4px\">Wee Glo starts with a low alarm at 3.9 and a high warning at 14 mmol/L, in line with the HSE guideline for children using CGM.</p>\r\n";
     m += "<h3 class=\"fld\" style=\"margin-top:14px\">Lows, in " + String(wgUnits()) + "</h3><div class=\"row2\">";
-    wgField(m, "al", "Low alarm", wgInput("al", wgNum(cfg.snd_alarm), "text", "inputmode=\"decimal\""));
-    wgField(m, "wl", "Low warning", wgInput("wl", wgNum(cfg.snd_warning), "text", "inputmode=\"decimal\""));
+    wgField(m, "al", "Low alarm", wgInput("al", val("al", wgNum(cfg.snd_alarm)), "text", ext("al")));
+    wgField(m, "wl", "Low warning", wgInput("wl", val("wl", wgNum(cfg.snd_warning)), "text", ext("wl")));
     m += "</div><h3 class=\"fld\" style=\"margin-top:14px\">Highs, in " + String(wgUnits()) + "</h3><div class=\"row2\">";
-    wgField(m, "wh", "High warning", wgInput("wh", wgNum(cfg.snd_warning_high), "text", "inputmode=\"decimal\""));
-    wgField(m, "ah", "High alarm", wgInput("ah", wgNum(cfg.snd_alarm_high), "text", "inputmode=\"decimal\""));
+    wgField(m, "wh", "High warning", wgInput("wh", val("wh", wgNum(cfg.snd_warning_high)), "text", ext("wh")));
+    wgField(m, "ah", "High alarm", wgInput("ah", val("ah", wgNum(cfg.snd_alarm_high)), "text", ext("ah")));
     m += "</div><h3 class=\"fld\" style=\"margin-top:14px\">Timing and volume</h3><div class=\"row2\">";
-    wgField(m, "nr", "No readings (minutes)", wgInput("nr", String(cfg.snd_no_readings), "text", "inputmode=\"numeric\""));
-    wgField(m, "rp", "Repeat alarm (minutes)", wgInput("rp", String(cfg.alarm_repeat), "text", "inputmode=\"numeric\""));
-    wgField(m, "sz", "Snooze (minutes)", wgInput("sz", String(cfg.snooze_timeout), "text", "inputmode=\"numeric\""));
-    wgField(m, "av", "Alarm volume (%)", wgInput("av", String(cfg.alarm_volume), "text", "inputmode=\"numeric\""));
-    wgField(m, "wv", "Warning volume (%)", wgInput("wv", String(cfg.warning_volume), "text", "inputmode=\"numeric\""));
+    wgField(m, "nr", "No readings (minutes)", wgInput("nr", val("nr", String(cfg.snd_no_readings)), "text", "inputmode=\"numeric\""));
+    wgField(m, "rp", "Repeat alarm (minutes)", wgInput("rp", val("rp", String(cfg.alarm_repeat)), "text", "inputmode=\"numeric\""));
+    wgField(m, "sz", "Snooze (minutes)", wgInput("sz", val("sz", String(cfg.snooze_timeout)), "text", "inputmode=\"numeric\""));
+    wgField(m, "av", "Alarm volume (%)", wgInput("av", val("av", String(cfg.alarm_volume)), "text", "inputmode=\"numeric\""));
+    wgField(m, "wv", "Warning volume (%)", wgInput("wv", val("wv", String(cfg.warning_volume)), "text", "inputmode=\"numeric\""));
     m += "</div>\r\n";
     wgCardFormEnd(m, "Save alarm levels");
+    if (cfg.alarms_on) {
+      m += "<div class=\"list\" style=\"margin-top:14px\"><a class=\"cl\" href=\"/card?c=alarmsoff\"><span class=\"ci\" style=\"background:var(--bpp);color:var(--blue)\">";
+      m += wgSv("<path d=\"M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8\"/><path d=\"M10 21h4M3 3l18 18\"/>", 18);
+      m += "</span><span class=\"tx\"><b>Turn all alarms off</b><span>Use Wee Glo as a display only</span></span><span class=\"ar\">"; m += WG_CHEV; m += "</span></a></div>\r\n";
+    } else {
+      m += "<p class=\"bad\" style=\"margin:14px 0\"><b>The alarms are off.</b> Wee Glo won't make a sound for a low or a high.</p>\r\n";
+      wgAlarmsOnButton(m);
+    }
   } else if (c.equals("lights")) {
     wgCardForm(m, "lights", 4, "Side lights");
     m += note;
+    if (!msg.length()) wgVideo(m, "setup-4-alarms-lights", "setting alarms, lights, screen and sound", "6");
     m += "<p>For the battery base. The lights glow green while in range, red for lows and amber for highs, so you can see them across the room. When Wee Glo comes on, they glow navy, green and white for a few seconds. At a steady 5.5 in the daytime, our unicorn number, they run through the rainbow and the unicorn comes on screen. It's a little celebration, not a warning.</p>\r\n";
     const char* ledOpts[4] = {"Always on (our pick)", "Warnings and alarms", "Light with sound", "Off"};
     const int ledVals[4] = {3, 2, 1, 0};
@@ -1925,6 +2032,7 @@ static void wgShowCard(const String& c, const String& msg, bool msgOk) {
   } else if (c.equals("screen")) {
     wgCardForm(m, "screen", 5, "Screen and sound");
     m += note;
+    if (!msg.length()) wgVideo(m, "setup-4-alarms-lights", "setting alarms, lights, screen and sound", "6");
     m += "<p>The left button under the screen steps through three brightness levels.</p><div class=\"row2\">\r\n";
     wgField(m, "b1", "Brightness 1 (%)", wgInput("b1", String(cfg.brightness1), "text", "inputmode=\"numeric\""));
     wgField(m, "b2", "Brightness 2 (%)", wgInput("b2", String(cfg.brightness2), "text", "inputmode=\"numeric\""));
@@ -2003,8 +2111,18 @@ void handleWeeGloCard() {
     if (!wgLevelArg("al", al) || !wgLevelArg("wl", wl) || !wgLevelArg("wh", wh) || !wgLevelArg("ah", ah)) {
       wgShowCard(c, "Check the levels: use numbers such as 4.0 or 14.0.", false); return;
     }
-    if (!(al < wl && wl < wh && wh <= ah)) {
-      wgShowCard(c, "The levels need to go up in order: low alarm, low warning, high warning, high alarm.", false); return;
+    // Wee Glo: name the two levels that clash, instead of one message for all of them
+    if (!(al < wl)) {
+      String t = "Your low warning ("; t += wgNum(wl); t += ") needs to be above your low alarm ("; t += wgNum(al); t += "). Raise the low warning, or lower the low alarm.";
+      wgShowCard(c, t, false, "al", "wl"); return;
+    }
+    if (!(wl < wh)) {
+      String t = "Your high warning ("; t += wgNum(wh); t += ") needs to be above your low warning ("; t += wgNum(wl); t += "). Raise the high warning, or lower the low warning.";
+      wgShowCard(c, t, false, "wl", "wh"); return;
+    }
+    if (!(wh <= ah)) {
+      String t = "Your high alarm ("; t += wgNum(ah); t += ") needs to be the same as your high warning ("; t += wgNum(wh); t += ") or above it. Lower the high warning, or raise the high alarm.";
+      wgShowCard(c, t, false, "wh", "ah"); return;
     }
     if (!wgIntArg("nr", 5, 240, nr) || !wgIntArg("rp", 1, 60, rp) || !wgIntArg("sz", 5, 240, sz) || !wgIntArg("av", 0, 100, av) || !wgIntArg("wv", 0, 100, wv)) {
       wgShowCard(c, "Check the minutes and volumes: whole numbers, volume from 0 to 100.", false); return;
@@ -2012,6 +2130,9 @@ void handleWeeGloCard() {
     cfg.snd_alarm = al; cfg.snd_warning = wl; cfg.snd_warning_high = wh; cfg.snd_alarm_high = ah;
     cfg.snd_no_readings = nr; cfg.alarm_repeat = rp; cfg.snooze_timeout = sz; cfg.alarm_volume = av; cfg.warning_volume = wv;
     persistConfigToDisk(); wgMarkSeen(1);
+  } else if (c.equals("alarmsoff") || c.equals("alarmson")) {
+    cfg.alarms_on = c.equals("alarmson") ? 1 : 0;   // the same switch as in Advanced settings
+    persistConfigToDisk();
   } else if (c.equals("lights")) {
     int lm, lb;
     if (!wgIntArg("lm", 0, 3, lm) || !wgIntArg("lb", 1, 100, lb)) { wgShowCard(c, "Check the brightness: a number from 1 to 100.", false); return; }
@@ -2035,6 +2156,6 @@ void handleWeeGloCard() {
   draw_page();
   // Wee Glo: once the last step is saved, the home page opens with the "all set up" pop-up
   bool nowDone = !cfg.is_task_bootstrapping && wgWifiDone() && wgCareLinkDone() && (wgSeen() & 7) == 7;
-  w3srv.sendHeader("Location", nowDone ? String("/?done=1") : String("/?saved=") + c);
+  w3srv.sendHeader("Location", (nowDone && !c.equals("alarmsoff") && !c.equals("alarmson")) ? String("/?done=1") : String("/?saved=") + c);
   w3srv.send(303, "text/plain", "");
 }
