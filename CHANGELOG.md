@@ -2,6 +2,10 @@
 
 ## Revisions
 
+### 30 December 2026 (Wee Glo 2026123001: Wi-Fi stays awake)
+
+* `WiFi.setSleep(false)` in `setup()`, after `WiFi.mode(WIFI_STA)`. The ESP32 core turns modem sleep on by default, which can make Wee Glo miss phones and computers looking for it, so the settings page timed out while readings still came through (seen on 29 and 30 December 2026). Uses more power on battery.
+
 ### 29 December 2026 (Wee Glo 2026122901: CareLink steps for newer browsers, clearer settings)
 
 * CareLink sign-in: newer Chrome cuts the code out of the Console line, so the steps now copy the `Location` text from the Network panel. The old Console line is still accepted. On a phone (`wgOnPhone()`, from the User-Agent, collected in `setup()`) the card shows "Do this step on a computer" with the live address, Copy and Email it to myself.

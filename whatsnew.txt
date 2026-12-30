@@ -1,4 +1,5 @@
-Wee Glo 2026122901
+Wee Glo 2026123001
+- Wee Glo's settings page should open more reliably. Its Wi-Fi now stays awake, so phones and computers can reach it at any time. On battery alone, Wee Glo may not last as long.
 - CareLink sign-in: new steps that work with the latest Chrome and Edge. On a phone, Wee Glo now tells you to use a computer and gives you the address, with Copy and Email it to myself.
 - Settings: Check for updates and Advanced settings are now cards like the rest, and every card says whether you can use a phone or need a computer.
 - Alarm levels: if two numbers clash, Wee Glo names them and keeps what you typed. You can turn all alarms off, or back on, from here.
