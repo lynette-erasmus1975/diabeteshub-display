@@ -104,7 +104,7 @@ SHT3X sht30;
 #include "microdot.h"
 MicroDot MD;
 
-String M5NSversion("2026121805");   // Wee Glo version: yyyymmddnn, raise it for every release
+String M5NSversion("2026123001");   // Wee Glo version: yyyymmddnn, raise it for every release
 
 #define VIBfreq 10000
 #define VIBchannel 14
@@ -951,6 +951,7 @@ void wifi_connect() {
   } else {
     WiFi.mode(WIFI_STA);
     WiFi.setHostname(cfg.deviceName);
+    WiFi.setSleep(false);   // Wee Glo: keep the Wi-Fi awake, so phones and computers can always open the settings page
     WiFi.disconnect();
     delay(100);
 
@@ -2983,6 +2984,8 @@ void setup() {
         w3srv.send(200, "text/plain", "this is inline and works as well");
       });
       w3srv.onNotFound(handleNotFound);
+      static const char* wgHeaders[] = {"User-Agent"};   // Wee Glo: so the CareLink step knows a phone from a computer
+      w3srv.collectHeaders(wgHeaders, 1);
       w3srv.begin();
     }
 

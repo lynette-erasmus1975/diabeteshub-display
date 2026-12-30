@@ -1,3 +1,11 @@
+Wee Glo 2026123001
+- Wee Glo's settings page should open more reliably. Its Wi-Fi now stays awake, so phones and computers can reach it at any time. On battery alone, Wee Glo may not last as long.
+- CareLink sign-in: new steps that work with the latest Chrome and Edge. On a phone, Wee Glo now tells you to use a computer and gives you the address, with Copy and Email it to myself.
+- Settings: Check for updates and Advanced settings are now cards like the rest, and every card says whether you can use a phone or need a computer.
+- Alarm levels: if two numbers clash, Wee Glo names them and keeps what you typed. You can turn all alarms off, or back on, from here.
+- When the alarms are off, the "Wee Glo is ready" pages now say so.
+- The Play buttons only say a sound is playing once Wee Glo has answered.
+
 Wee Glo 2026121805
 - New: one switch to turn off all alarms and sounds, for families who only want Wee Glo as a display. It's at the top of Alarms & sounds in settings, and it's on unless you turn it off. When it's off, Wee Glo shows "Alarms off" in amber under the minutes box, and the colours and lights still show. The Wee Glo jingle, the unicorn sparkle and the "six hours of sensor left" warning still play.
 
